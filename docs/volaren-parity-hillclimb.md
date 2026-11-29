@@ -214,6 +214,29 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-11-29 07:00 UTC: daily health check
+- Ops health: 288 runs, 212 green, 74 warn, 2 red, 1 alert email (the 07:20 Nov 28 all-clear). The 2 reds were the
+  tail of yesterday's anomaly units at 07:05-07:15, cleared by yesterday's fix. Warns: System disk 69 runs (18:50 to
+  00:30, 7.9-8.2 GB free of 72, right on the 11% line; 8.7 GB now), Swap full with memory waits 7-14% for a minute
+  3 runs (12:30, 14:20, 21:25; avg300 stayed under 0.5%), Response time 3 runs at 02:00-02:10 (p95 3.1 s), Stock page
+  1 run (5.1 s at 22:00).
+- The 02:00 p95: two small bursts of uncached page loads, PerplexityBot at 01:45 (~15 stock pages in a second) and
+  ~25 Mac Chrome 150/158 page loads from US/BR/MX at 01:58 (stock, insiders, fx and crypto pages, 2-4 s each). Under
+  the guard's limits and over in a minute, nothing to change.
+- Traffic: 23k requests, 0 5xx, ~15 slow (>5 s, 0.07%), 2.1k 403 (1.4k of them /backtest?t= filter views from
+  crawlers), 118 429. Crawlers: Perplexity 2.4k, Linkup 0.9k, Bing 0.8k, OAI-SearchBot 0.7k, Amazon 0.6k, Google 0.5k,
+  Claude 0.4k; no new endless URL pattern (/stock/X/moves/<date> are real recent days).
+- Web: 2f1f4b52 live since 07:18 Nov 28, 0 restarts, no OOM, 513/662 MB. App log: 2 "serve read timed out", 4
+  agent-watch/landing "took longer", 2 memo sentence drops; nothing else. LocalDB healthy, no errors.
+- Box: memory pressure avg300 0.40%, swap full (Firecrawl), load ~0.8, root 88% (8.7 GB free; the evening dip came
+  back without anyone touching it), sdb 55%. LocalDB backup 08:36 Nov 28, ok (769 MB). needrestart interpscan still 0.
+  Failed units besides ours: dnsmasq (since Aug, not ours). All tikrr timers ran, no failed tikrr jobs; weekend, so
+  the market timers are idle till Monday.
+- For the owner, not ours: xrdp listens on *:3389 to the whole internet (ufw inactive) and logged ~2.5M TLS-failure
+  lines in a week (most of syslog.1's 415 MB), so something is knocking on it all day. Close it or put it behind
+  Tailscale if it isn't used.
+- No fixes today, nothing deployed.
+
 ### 2026-11-28 07:00 UTC: daily health check
 - Ops health: 288 runs, 94 green, 3 warn, 191 red, 3 alert emails ("1 check red (Failed units)" at 15:20, 21:20 and
   03:20) plus the 07:10 all-clear for Thanksgiving. Every red was tikrr-open-anomalies (since 15:14) and
