@@ -6,8 +6,10 @@ import argparse
 import hmac
 import json
 import os
+import sys
 import threading
 import time
+import traceback
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -40,6 +42,33 @@ QUERY_CONCURRENCY = 4
 # decoded or sent. Older servers already accepted `select` on batchGet and
 # /query (projected in Python after a whole read) and ignore it on GET.
 FEATURES = ("select_sql",)
+
+
+# The client only sees "internal error": the cause goes to the journal (Nov 29: a burst of 500s at 11:50 left nothing
+# to go on). One full traceback per exception type a minute, then a count, so a failure on every request cannot fill the
+# 2 GB journal and push out everything else.
+INTERNAL_ERROR_LOG_INTERVAL_SECONDS = 60.0
+_internal_error_log_lock = threading.Lock()
+_internal_error_log: dict[str, tuple[float, int]] = {}
+
+
+def _log_internal_error(line: str, error: BaseException, now: float | None = None) -> None:
+    """``line`` (method and path, never the query or headers) and the active traceback, rate-limited (never raises)."""
+
+    try:
+        now = time.monotonic() if now is None else now
+        kind = type(error).__name__
+        with _internal_error_log_lock:
+            last, suppressed = _internal_error_log.get(kind, (float("-inf"), 0))
+            if now - last < INTERNAL_ERROR_LOG_INTERVAL_SECONDS:
+                _internal_error_log[kind] = (last, suppressed + 1)
+                return
+            _internal_error_log[kind] = (now, 0)
+        more = f" (+{suppressed} more {kind} in the last minute)" if suppressed else ""
+        sys.stderr.write(f"{line}{more}\n{traceback.format_exc().rstrip()}\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
 
 
 def _read_documents(store: LocalDocumentStore, paths: list[str], select: list[str] | None) -> list[dict[str, Any]]:
@@ -190,6 +219,13 @@ class LocalDBRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _error(self, message: str, status: int) -> None:
+        error = sys.exc_info()[1] if status >= 500 else None
+        if isinstance(error, (BrokenPipeError, ConnectionResetError)):
+            # The client went away (the web app aborts a slow read): no one to answer, and nothing went wrong here.
+            self.close_connection = True
+            return
+        if error is not None:
+            _log_internal_error(f"localdb {message} ({status}) {self.command} {urlsplit(self.path).path}", error)
         self._send_json({"error": message}, status)
 
     def _authorised(self) -> bool:

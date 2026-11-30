@@ -10,12 +10,16 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
+from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.localdb import LocalDocumentStore
+from backend.localdb import server as server_module
 from backend.localdb.server import ACCEPT_BACKLOG, LocalDBRequestHandler, make_server
 
 TOKEN = "test-token"
@@ -24,6 +28,7 @@ AUTH = {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}
 
 class LocalDBHttpConnectionTest(unittest.TestCase):
     def setUp(self) -> None:
+        server_module._internal_error_log.clear()
         self._temporary = tempfile.TemporaryDirectory()
         store = LocalDocumentStore(Path(self._temporary.name) / "documents.sqlite3")
         store.upsert("users/u1", {"name": "one"})
@@ -148,6 +153,76 @@ class LocalDBHttpConnectionTest(unittest.TestCase):
             durations = list(pool.map(fetch, range(96)))
         self.assertEqual(len(durations), 96)
         self.assertLess(max(durations), 0.9)
+
+    def test_internal_error_logs_its_traceback(self) -> None:
+        stderr = StringIO()
+        with mock.patch.object(self.server.store, "get_many", side_effect=OSError("disk went away")), redirect_stderr(stderr):
+            connection = self._connection()
+            try:
+                connection.request("GET", "/documents/users/u1?select=name", headers=AUTH)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 500)
+                self.assertEqual(json.loads(response.read()), {"error": "internal error"})
+            finally:
+                connection.close()
+        logged = stderr.getvalue()
+        self.assertEqual(logged.splitlines()[0], "localdb internal error (500) GET /documents/users/u1")
+        self.assertIn("OSError: disk went away", logged)
+        self.assertNotIn(TOKEN, logged)
+
+    def test_repeated_internal_errors_log_one_traceback_a_minute(self) -> None:
+        stderr = StringIO()
+        with mock.patch.object(self.server.store, "get_many", side_effect=OSError("disk went away")), redirect_stderr(stderr):
+            connection = self._connection()
+            try:
+                for _ in range(3):
+                    connection.request("GET", "/documents/users/u1", headers=AUTH)
+                    response = connection.getresponse()
+                    response.read()
+                    self.assertEqual(response.status, 500)
+            finally:
+                connection.close()
+        self.assertEqual(stderr.getvalue().count("Traceback"), 1)
+
+    def test_internal_error_log_counts_what_it_held_back(self) -> None:
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            for at in (1000.0, 1010.0, 1020.0, 1061.0):
+                try:
+                    raise KeyError("x")
+                except KeyError as error:
+                    server_module._log_internal_error("localdb internal error (500) GET /documents/a/b", error, now=at)
+        heads = [line for line in stderr.getvalue().splitlines() if line.startswith("localdb ")]
+        self.assertEqual(
+            heads,
+            [
+                "localdb internal error (500) GET /documents/a/b",
+                "localdb internal error (500) GET /documents/a/b (+2 more KeyError in the last minute)",
+            ],
+        )
+
+    def test_client_that_went_away_is_not_logged_as_an_internal_error(self) -> None:
+        stderr = StringIO()
+        with mock.patch.object(self.server.store, "get_many", side_effect=BrokenPipeError()), redirect_stderr(stderr):
+            connection = self._connection()
+            try:
+                connection.request("GET", "/documents/users/u1", headers=AUTH)
+                with self.assertRaises(http.client.RemoteDisconnected):
+                    connection.getresponse()
+            finally:
+                connection.close()
+        self.assertNotIn("internal error", stderr.getvalue())
+
+    def test_client_errors_are_not_logged(self) -> None:
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            connection = self._connection()
+            try:
+                connection.request("GET", "/documents/users/missing", headers=AUTH)
+                self.assertEqual(connection.getresponse().status, 404)
+            finally:
+                connection.close()
+        self.assertEqual(stderr.getvalue(), "")
 
 
 if __name__ == "__main__":

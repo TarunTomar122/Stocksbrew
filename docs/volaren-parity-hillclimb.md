@@ -214,6 +214,37 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-11-30 07:00 UTC: daily health check
+- Ops health: 289 runs, 35 green, 254 warn, 0 red, 0 alert emails. Warns: System disk 254 runs from 09:55 Nov 29 on
+  (8.6 GB free then, 7.6 GB now, losing ~1 GB a day); Response time 7 runs (07:40-07:50 p95 6.4 s, a PerplexityBot
+  burst of ~11 stock/compare pages at once; 13:50-14:00 p95 5.2 s, see below; 18:55 p95 2.7 s); Swap with memory
+  waits 17% for a minute once (08:35, during the LocalDB backup; a tm_agent_news query took 27 s then).
+- Disk: the step at 10:33-10:52 Nov 29 was three Tarat's Garden releases (/srv/tarat-garden/releases, ~1 GB, not
+  ours); the rest is a slow ~40 MB/h drift (LocalDB 5.1 GB, logs, Trace reels kept twice in ~/reel-queue and
+  /var/www/trace-social, 2.7 + 2.8 GB). Ours: three web releases in /opt/tikrr-web/releases (2.6 GB). Nothing deleted.
+- 13:48 burst: a proxy fleet (BR/BD/PK/AR, plain browser UAs, no session) loaded ~110 calendar/earnings and stock
+  pages in five minutes, ~15 of them 5-6 s renders. Every one carried a Referer on the bare domain
+  (https://stocksbrew.online/calendar, /filings, /docs/compare/...), which serves no page (Caddy sends it all to www),
+  and the same Referer shows up on ~300 page loads a day all week. Fix: lib/crawler-guard.ts isForgedReferer now
+  refuses any bare-domain Referer (403), tests added.
+- LocalDB: 11:50:30 Nov 29 one web instance got a handful of "LocalDB read failed (500)" in one second, and the
+  server logged nothing: every "internal error" path swallowed its exception. Fix: server.py _error prints the
+  traceback (method and path, no query) for 5xx, one per exception type a minute plus a count, and a client that went
+  away (BrokenPipe/ConnectionReset, the web app's read timeout) is no longer answered or logged as a 500. Takes effect
+  on the next tikrr-localdb restart (not restarted: it is healthy). Also 3 "serve read timed out", 2 render aborts at 20:36 (an Android scraper burst), 3 agent-watch/
+  landing "took longer" at 05:00.
+- Traffic: 20.5k requests, 0 5xx, 50 slow (>5 s, 0.24%), 3.5k 403 (3.2k of them AhrefsSiteAudit, blocked; its 1.2k
+  200s were stale Varnish copies via stale-if-error, cheap), 626 429. Crawlers: Perplexity 1.2k, ShapBot 1.1k,
+  meta-webindexer 2.3k, Linkup 0.5k, Amazon 0.4k, Claude 0.4k, OAI-SearchBot 0.4k. 03:00-05:00 peak (2.6k/h) was the
+  Ahrefs audit.
+- Web: 2f1f4b52 live since 07:18 Nov 28, 0 restarts, no OOM, 645/630 MB. Box: memory pressure avg300 0.10%, swap full
+  (Firecrawl), load ~0.8, sdb 57%. LocalDB healthy, backup 08:37 Nov 29 ok (770 MB). needrestart interpscan still 0.
+  Failed units: only dnsmasq (not ours). All tikrr timers ran; market timers idle over the weekend, back today.
+- Open for the owner: root disk at 90% and falling ~1 GB a day (old Garden releases, duplicated Trace reels,
+  ~/.codex/logs_2.sqlite 425 MB, syslog.1 435 MB of xrdp noise); xrdp still open to the internet.
+  Check in Cloudflare that nothing challenges the bare domain (Bot Fight Mode, a WAF rule): a challenge page served
+  there would hand the visitor's next www page a bare-domain Referer, which now gets 403.
+
 ### 2026-11-29 07:00 UTC: daily health check
 - Ops health: 288 runs, 212 green, 74 warn, 2 red, 1 alert email (the 07:20 Nov 28 all-clear). The 2 reds were the
   tail of yesterday's anomaly units at 07:05-07:15, cleared by yesterday's fix. Warns: System disk 69 runs (18:50 to

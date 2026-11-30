@@ -9,7 +9,8 @@
  *   lists (robots.txt says the same, but crawlers re-read it only about once a day).
  * - Each crawler family gets a token bucket per web instance; past it, 429 with Retry-After, which they back off on.
  * - Scrapers that pass for a browser: each signed-out visitor address gets a page-load bucket per instance (VISITOR_RATE),
- *   and a page load with a made-up Referer (an origin with no path on a navigation no link started) is refused (403),
+ *   and a page load with a made-up Referer (an origin with no path on a navigation no link started, or any page on the
+ *   bare domain, which only redirects) is refused (403),
  *   as is one from a forged browser (a User-Agent its own client hints contradict, or Lightpanda; isForgedBrowser).
  *   Page loads whose hints carry a GREASE brand Chromium would not send for that version share one bucket per instance
  *   (FORGED_HINTS_RATE), however many addresses they come from.
@@ -253,17 +254,26 @@ export type VisitorInput = {
   secChUa?: string | null;
 };
 
+/** A page on the bare domain, which serves none: it redirects every address to www (backend/vps/web/Caddyfile.web),
+ * and a browser following that redirect keeps the Referer it started with. A proxy-fleet scraper sends it all the same
+ * (~300 page loads a day all week, never signed in; Nov 29 13:48, ~110 calendar and stock pages in five minutes from
+ * BR/BD/PK/AR addresses that pushed p95 past 5 s). */
+const APEX_REFERER = /^https?:\/\/stocksbrew\.online(?::\d+)?(?:[/?#]|$)/i;
+
 /** True for a page load with a Referer a browser does not send by itself: an http(s) origin with no path
  * ("https://www.stocksbrew.online"; browsers end even an origin-only Referer in "/"), on a navigation the browser says
  * no page started (Sec-Fetch-Site "none", or no such header). Nov 21 19:10: a scraper on residential proxies (a
  * different address and country nearly every request, so no per-address bucket filled) sent 387 page loads in the hour,
  * 377 of them in two minutes, all this way; both web instances stalled and every page took 5-19 s. In-app browsers can
  * set a pathless Referer themselves (Facebook's Android app sends "http://m.facebook.com"), but those are marked
- * cross-site, so they pass. App links (android-app://...) are not http(s) and are left alone. */
+ * cross-site, so they pass. App links (android-app://...) are not http(s) and are left alone. Any Referer on the bare
+ * domain is made up too, whatever Sec-Fetch-Site says (APEX_REFERER). */
 export function isForgedReferer(referer: string | null | undefined, secFetchSite: string | null | undefined): boolean {
+  const value = referer?.trim() ?? "";
+  if (APEX_REFERER.test(value)) return true;
   const site = secFetchSite?.trim().toLowerCase() ?? "";
   if (site !== "" && site !== "none") return false;
-  return /^https?:\/\/[^/?#\s]+$/i.test(referer?.trim() ?? "");
+  return /^https?:\/\/[^/?#\s]+$/i.test(value);
 }
 
 /** True for the client router's own fetches (navigation, prefetch, refresh). Next 13.5 strips RSC, Next-Router-*

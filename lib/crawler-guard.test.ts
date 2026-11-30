@@ -268,6 +268,15 @@ describe("visitor page rate (scrapers that pass for a browser)", () => {
     expect(isForgedReferer("http://m.facebook.com", "cross-site")).toBe(false);
     expect(isForgedReferer("https://chatgpt.com", "cross-site")).toBe(false);
     expect(isForgedReferer("https://www.stocksbrew.online", "same-origin")).toBe(false);
+    // The bare domain only redirects, so no page there can be the Referer (Nov 29 13:48 proxy fleet).
+    expect(isForgedReferer("https://stocksbrew.online/calendar", "none")).toBe(true);
+    expect(isForgedReferer("https://stocksbrew.online/docs/compare/spy-vs-qqq", null)).toBe(true);
+    expect(isForgedReferer("http://STOCKSBREW.online/filings", "same-site")).toBe(true);
+    expect(isForgedReferer("https://stocksbrew.online/", "cross-site")).toBe(true);
+    expect(isForgedReferer("https://stocksbrew.online:443?x=1", "same-origin")).toBe(true);
+    expect(isForgedReferer("https://stocksbrew.online.evil.com/", "cross-site")).toBe(false);
+    expect(isForgedReferer("https://notstocksbrew.online/", "cross-site")).toBe(false);
+    expect(isForgedReferer("https://www.stocksbrew.online/calendar", "same-origin")).toBe(false);
 
     const store = new Map();
     const forged = { referer: "https://www.stocksbrew.online", secFetchSite: "none" };
