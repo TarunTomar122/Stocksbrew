@@ -164,6 +164,25 @@ describe("buildStockTimeline", () => {
     expect(items.map((item) => item.title)).toEqual(["JPMorgan agreed to buy a payments startup for $1.2 billion on Monday."]);
   });
 
+  it("leaves out questions, listicles and filler that say nothing happened", () => {
+    const { items } = buildStockTimeline({
+      ticker: "CEG",
+      companyName: "Constellation Energy Corporation",
+      now,
+      news: [
+        article({ id: "j1", url: "https://example.com/j1", title: "Is Constellation Energy below fair value?", summary: "" }),
+        article({ id: "j2", url: "https://example.com/j2", title: "3 stocks with rising earnings estimates to buy before 2027", summary: "" }),
+        article({ id: "j3", url: "https://example.com/j3", title: "Constellation Energy (CEG) is a Trending Stock: Facts to Know Before Betting on It", summary: "" }),
+        article({ id: "j4", url: "https://example.com/j4", title: "What would a Credit Squeeze do to Constellation Energy stock?", summary: "" }),
+        article({ id: "j5", url: "https://example.com/j5", title: "Constellation Energy sinks 10% in a week", summary: "", sentiment_label: undefined }),
+        article({ id: "j6", url: "https://example.com/j6", title: "How investors may Respond to Constellation Energy stock", summary: "" }),
+      ],
+    });
+    expect(items.map((item) => item.id)).toEqual(["news-j5"]);
+    // No stored tone: the headline's own words mark it.
+    expect(items[0]!.tone).toBe("down");
+  });
+
   it("is empty when nothing is stored", () => {
     expect(buildStockTimeline({ ticker: "X", now })).toEqual({ items: [], upcoming: [] });
   });

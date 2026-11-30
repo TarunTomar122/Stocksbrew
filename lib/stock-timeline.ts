@@ -11,6 +11,8 @@
  */
 
 import { firmIsSubject } from "@/lib/analyst-firms";
+import { newsJunk } from "@/lib/briefing-news";
+import { headlineNamesStock, headlineWordTone } from "@/lib/wire-headline-tone";
 import type { EarningsIntelDoc } from "@/lib/earnings-intel";
 import type { NewsArticle } from "@/lib/news";
 import type { PowerTrade } from "@/lib/power-trades";
@@ -392,6 +394,16 @@ export function reportDaysOf(
   };
 }
 
+/**
+ * A row's mark when the story has no stored tone: what the headline's own words say ("sinks 10%" is down), and only
+ * when the headline names this stock, so "rival sinks" never marks it.
+ */
+function wordTone(title: string, ticker: string, companyName: string | null | undefined): "up" | "down" | "flat" {
+  if (!headlineNamesStock(title, ticker, companyName)) return "flat";
+  const tone = headlineWordTone(title);
+  return tone === "positive" ? "up" : tone === "negative" ? "down" : "flat";
+}
+
 export function buildStockTimeline(input: StockTimelineInput): {
   items: StockTimelineItem[];
   upcoming: StockTimelineUpcoming[];
@@ -499,9 +511,12 @@ export function buildStockTimeline(input: StockTimelineInput): {
     remember(cased, article.url, article.published_at, article.title);
     const said = sayingHeadline(cased, article.summary, ticker, input.companyName ?? "");
     // The stale-options test reads the whole headline; only what is shown is cut.
-    if (!said || staleOptions(said, article.published_at)) continue;
+    // A question, a listicle, a valuation column or a "trending stock" filler says nothing happened to the company
+    // (owner, Nov 30: "no clue what to do with this"): the briefing cards' rule, on the line the row would show (a
+    // bait headline told by its plain summary is judged by that summary).
+    if (!said || staleOptions(said, article.published_at) || newsJunk({ title: said, summary: "" }, { headlineOnly: true })) continue;
     const shown = rowHeadline(said);
-    const tone = article.sentiment_label === "bullish" ? "up" : article.sentiment_label === "bearish" ? "down" : "flat";
+    const tone = article.sentiment_label === "bullish" ? "up" : article.sentiment_label === "bearish" ? "down" : wordTone(shown, ticker, input.companyName);
     items.push({
       id: `news-${article.id || article.url}`,
       kind: "news",
@@ -529,7 +544,7 @@ export function buildStockTimeline(input: StockTimelineInput): {
     remember(cased, event.article_url, event.timestamp, title);
     const said = sayingHeadline(cased, event.summary, ticker, input.companyName ?? "");
     // The stale-options test reads the whole headline; only what is shown is cut.
-    if (!said || staleOptions(said, event.timestamp)) continue;
+    if (!said || staleOptions(said, event.timestamp) || newsJunk({ title: said, summary: "" }, { headlineOnly: true })) continue;
     const shown = rowHeadline(said);
     const label = (event.sentiment_label ?? "").toLowerCase();
     items.push({
@@ -542,7 +557,7 @@ export function buildStockTimeline(input: StockTimelineInput): {
         event.summary && normTitle(event.summary) !== normTitle(title) && !staleOptions(event.summary, event.timestamp) ? event.summary : undefined,
       source: event.source_name || "News",
       sourceUrl: event.article_url,
-      tone: label === "bullish" ? "up" : label === "bearish" ? "down" : "flat",
+      tone: label === "bullish" ? "up" : label === "bearish" ? "down" : wordTone(shown, ticker, input.companyName),
     });
   }
 
