@@ -8,6 +8,7 @@ import {
   alertItem,
   callItem,
   findingItems,
+  foldCallChanges,
   changesFromDays,
   followItem,
   insiderItems,
@@ -345,5 +346,49 @@ describe("signed moves", () => {
     expect(signedMove("NVDA, down early, finished up 3.1%.")).toEqual({ value: "+3.1%", tone: "up" });
     expect(signedMove("NVDA moved 3% today.")).toBeNull();
     expect(signedMove("AMD's CFO sold shares on Monday.")).toBeNull();
+  });
+});
+
+describe("foldCallChanges", () => {
+  const at = "2026-11-27T21:00:00Z";
+  it("says one day's changes to the same call once, with where each came from", () => {
+    const items = mergeInbox(
+      [[
+        call({ ticker: "XPEV", at, from: "Buy more", to: "Keep", position: "watchlist" }),
+        call({ ticker: "TSLA", at, from: "Sell some", to: "Keep", position: "watchlist" }),
+        call({ ticker: "SMCI", at, from: "Sell some", to: "Keep", position: "watchlist" }),
+      ]],
+      "2026-11-01T00:00:00Z",
+      new Date("2026-11-30T12:00:00Z"),
+    );
+    const folded = foldCallChanges(items);
+    expect(folded).toHaveLength(1);
+    expect(folded[0]!.tickers).toHaveLength(3);
+    expect(folded[0]!.text).toMatch(/^Our calls on [A-Z]+, [A-Z]+ and [A-Z]+ moved to Keep\.$/);
+    expect(folded[0]!.detail).toMatch(/XPEV was Buy more/);
+    expect(folded[0]!.detail).toMatch(/(TSLA and SMCI|SMCI and TSLA) were Sell some/);
+    expect(folded[0]!.tone).toBe("flat");
+  });
+
+  it("names the old call in the sentence when they share it, and leaves a lone change alone", () => {
+    const tsla = call({ ticker: "TSLA", at, from: "Sell some", to: "Keep" });
+    const smci = call({ ticker: "SMCI", at, from: "Sell some", to: "Keep" });
+    const nvda = call({ ticker: "NVDA", at, from: "Keep", to: "Buy more", reason: "Demand held up." });
+    const folded = foldCallChanges([tsla, nvda, smci]);
+    expect(folded.map((item) => item.text)).toEqual(["Our calls on TSLA and SMCI moved from Sell some to Keep.", nvda.text]);
+    expect(folded[0]!.detail).toBeNull();
+    expect(folded[1]).toBe(nvda);
+  });
+
+  it("folds in an agent's call watch on the same change", () => {
+    const watched = { ...call({ ticker: "TSLA", at, from: "Sell some", to: "Keep" }), kind: "agent" as const, source: "Your agent" };
+    const folded = foldCallChanges([watched, call({ ticker: "SMCI", at, from: "Sell some", to: "Keep" })]);
+    expect(folded).toHaveLength(1);
+    expect(folded[0]).toMatchObject({ kind: "call", tickers: ["TSLA", "SMCI"], text: "Our calls on TSLA and SMCI moved from Sell some to Keep." });
+  });
+
+  it("keeps changes on different days apart", () => {
+    const folded = foldCallChanges([call({ ticker: "TSLA", at }), call({ ticker: "SMCI", at: "2026-11-26T21:00:00Z" })]);
+    expect(folded).toHaveLength(2);
   });
 });

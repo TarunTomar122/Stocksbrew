@@ -71,6 +71,11 @@ export type InboxItem = {
   /** A results row's words for the read above the list (lib/inbox/words.ts resultsItem); absent on every other item. */
   result?: InboxResult | null;
   /**
+   * A call change's own record (lib/inbox/words.ts callItem), so the changes of one day to the same call can be said
+   * as one row (foldCallChanges). `from` is null where this person may not see the call's history.
+   */
+  callChange?: { from: "Buy more" | "Keep" | "Sell some" | null; to: "Buy more" | "Keep" | "Sell some" } | null;
+  /**
    * The read above the list already says all of it (lib/inbox/read.ts rowsAfterRead): the page draws no row for it,
    * but it still counts as shown, so opening the page reads it.
    */

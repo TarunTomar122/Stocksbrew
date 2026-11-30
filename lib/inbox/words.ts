@@ -375,6 +375,8 @@ export function findingItems(run: AgentRunRecord, mode: Mode, context: ReadonlyM
         weight: AGENT_CALL_WEIGHT,
         dedupeKey: callChangeKey(ticker, to),
         thread: `call:${ticker}`,
+        // So the day's other changes to the same call fold in with this one (foldCallChanges).
+        callChange: { from: from && from !== to ? from : null, to },
       });
     } else if (finding.headline.trim()) {
       item = base({
@@ -587,7 +589,78 @@ export function callItem(change: CallChangeRecord, mode: Mode): InboxItem | null
     weight: change.weight,
     dedupeKey: callChangeKey(ticker, change.to),
     thread: `call:${ticker}`,
+    callChange: { from: change.from, to: change.to },
   });
+}
+
+/**
+ * Call changes of one day that land on the same call, said once (owner, Nov 30: "i hate having to read same thing in
+ * 3 places"): "Our calls on XPEV, TSLA and SMCI moved to Keep." with one short line for where each came
+ * from when they differ ("XPEV was Buy more, TSLA and SMCI were Sell some."). A lone change keeps its own sentence and
+ * reason. The folded row sits where its newest change was; the list stays newest first.
+ */
+export function foldCallChanges(items: readonly InboxItem[]): InboxItem[] {
+  // An agent's call watch firing is the same event as our call row (lib/inbox/words.ts findingItems), so it folds too.
+  const keyOf = (item: InboxItem) => (item.callChange && item.tickers.length === 1 ? `${item.day}|${item.callChange.to}` : null);
+  const groups = new Map<string, InboxItem[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key) groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  const out: InboxItem[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = key ? groups.get(key)! : null;
+    if (!group || group.length < 2) {
+      out.push(item);
+      continue;
+    }
+    if (group[0] !== item) continue; // said once, where the newest change of the group sits
+    out.push(foldedCall(group));
+  }
+  return out;
+}
+
+function foldedCall(group: InboxItem[]): InboxItem {
+  const lead = group[0]!;
+  const to = lead.callChange!.to;
+  const tickers = group.map((item) => item.tickers[0]!);
+  const froms = [...new Set(group.map((item) => item.callChange!.from))];
+  const sameFrom = froms.length === 1 && froms[0] ? froms[0] : null;
+  const moved = sameFrom ? `moved from ${sameFrom} to ${to}` : `moved to ${to}`;
+  // Where each came from, only when they differ and every one is known: "XPEV was Buy more, TSLA and SMCI were Sell some."
+  const detail =
+    !sameFrom && froms.every(Boolean)
+      ? sentence(
+          froms
+            .map((from) => {
+              const names = group.filter((item) => item.callChange!.from === from).map((item) => item.tickers[0]!);
+              return `${listTickers(names)} ${names.length > 1 ? "were" : "was"} ${from}`;
+            })
+            .join(", "),
+        )
+      : null;
+  const tones = new Set(group.map((item) => item.tone));
+  const arrived = group.map((item) => (item.arrivedAt ? Date.parse(item.arrivedAt) : Number.NaN)).filter(Number.isFinite);
+  return {
+    ...lead,
+    kind: "call",
+    source: "Our call",
+    id: `calls:${lead.day}:${to}:${[...tickers].sort().join(",")}`,
+    tickers,
+    // No "on Nov 27": the day heading over the row (or the popover's time line) already says it.
+    text: `Our calls on ${listTickers(tickers)} ${moved}.`,
+    detail,
+    // The lead stock's page: no one page shows several calls' changes.
+    href: lead.href,
+    tone: tones.size === 1 ? lead.tone : "flat",
+    exact: group.every((item) => item.exact),
+    locked: group.some((item) => item.locked),
+    arrivedAt: arrived.length > 0 ? new Date(Math.max(...arrived)).toISOString() : undefined,
+    callChange: { from: sameFrom, to },
+    thread: null,
+    dedupeKey: "",
+  };
 }
 
 /**

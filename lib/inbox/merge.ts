@@ -249,5 +249,5 @@ export function kindCounts(items: ReadonlyArray<InboxItem>): Array<{ kind: Inbox
 
 /** An item as the browser gets it: the merge's bookkeeping (dedupe keys, source weights, threads) left out. */
 export function forClient(item: InboxItem): InboxItem {
-  return { ...item, dedupeKey: "", weight: 0, thread: null };
+  return { ...item, dedupeKey: "", weight: 0, thread: null, callChange: null };
 }

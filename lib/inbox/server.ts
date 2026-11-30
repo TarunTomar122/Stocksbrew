@@ -13,6 +13,7 @@ import type { UserDoc } from "@/lib/watchlist";
 
 import { effectiveSeenAt, mergeInbox, unreadRows } from "./merge";
 import { agentSource, alertSource, callSource, extendedSource, followSource, insiderSource, memoSource, reasonSource, reportsSource, resultsSource, strategySource, type InboxStock } from "./sources";
+import { foldCallChanges } from "./words";
 import { INBOX_DAYS, type InboxItem, type UpcomingReport } from "./types";
 
 /**
@@ -166,7 +167,7 @@ export async function loadUserInbox(viewer: Viewer, doc: UserDoc | null, now: Da
       ]),
       settleReports(() => reportsSource(stocks, today), reportsMissing),
     ]);
-    const merged = mergeInbox(lists, since, now);
+    const merged = foldCallChanges(mergeInbox(lists, since, now));
     const ahead = stillAhead(upcoming, merged);
     return { items: withoutTold(merged, ahead), missing: [...missing, ...reportsMissing], today, upcoming: ahead };
   });
@@ -190,7 +191,7 @@ async function buildExampleInbox(today: string): Promise<InboxResult> {
     ]),
     settleReports(() => reportsSource(exampleStocks(), today), reportsMissing),
   ]);
-  const merged = mergeInbox(lists, since, now);
+  const merged = foldCallChanges(mergeInbox(lists, since, now));
   const ahead = stillAhead(upcoming, merged);
   const missing = [...sourcesMissing, ...reportsMissing];
   const result: InboxResult = { items: withoutTold(merged, ahead), missing, today, upcoming: ahead };
@@ -199,7 +200,7 @@ async function buildExampleInbox(today: string): Promise<InboxResult> {
   return result;
 }
 
-const cachedExampleInbox = unstable_cache(buildExampleInbox, ["inbox-example-v3"], { revalidate: 600 });
+const cachedExampleInbox = unstable_cache(buildExampleInbox, ["inbox-example-v4"], { revalidate: 600 });
 
 /** The example portfolio's inbox, the same for every visitor: shared and cached for ten minutes. */
 export async function loadExampleInbox(now: Date = new Date()): Promise<InboxResult> {
