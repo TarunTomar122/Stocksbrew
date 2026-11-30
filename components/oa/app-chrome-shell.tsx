@@ -55,7 +55,6 @@ export function AppChromeShell({
             </div>
             <div className="px-3 pb-3">
               <OaHeaderSearchButton trigger="row" />
-              <AskPanelButton variant="row" />
             </div>
             <SidebarNav />
             <div className="flex h-14 shrink-0 items-center gap-3 border-t border-oa-border px-4">{sidebarAccount}</div>
@@ -71,12 +70,13 @@ export function AppChromeShell({
               {/* Under 430px it pushes Start free off the edge (seen at 390); phones that narrow get it in the footer. */}
               <ThemeToggle className="max-[429px]:hidden" />
               <OaHeaderSearchButton />
-              <AskPanelButton variant="pill" />
               <InboxBell variant="topbar" />
               {topBarAccount}
             </div>
           </header>
           <PlaceStrip />
+          {/* Ask floats at the bottom right on every page (owner, Nov 30), in place of the sidebar row and top-bar pill. */}
+          <AskPanelButton variant="float" />
         </>
       )}
       <MobileNav />

@@ -154,6 +154,9 @@ export type StockSignals = {
     watch: number;
     topGood: { id: SignalId; name: string } | null;
     topWatch: { id: SignalId; name: string } | null;
+    /** Every good and every watch signal's name, strongest first, each said once: the strip lists them. */
+    goodNames?: string[];
+    watchNames?: string[];
   } | null;
 };
 
@@ -720,6 +723,8 @@ export function buildStockSignals(raw: StockSignalsInput): StockSignals {
         watch: watch.length,
         topGood: good[0] ? { id: good[0].id, name: good[0].name! } : null,
         topWatch: watch[0] ? { id: watch[0].id, name: watch[0].name! } : null,
+        goodNames: [...new Set(good.map((item) => item.name).filter((name): name is string => Boolean(name)))],
+        watchNames: [...new Set(watch.map((item) => item.name).filter((name): name is string => Boolean(name)))],
       }
     : null;
   return { version: STOCK_SIGNALS_VERSION, signals, byId, tabs, tally };

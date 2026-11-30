@@ -12,12 +12,13 @@ import { Suspense } from "react";
 import type { ReportData, ReportExtras } from "@/components/stock-report/types";
 import type { HiddenLevel } from "@/components/stock-report/call-line";
 import { ownCallLevel } from "@/lib/call-level";
-import { StockReportBelow } from "@/components/stock-report/below";
+import { StockChangedPanel, StockReportBelow } from "@/components/stock-report/below";
+import { getFilingChangesView } from "@/lib/filing-changes/server";
 import { toneNews, type TonedArticle } from "@/components/stock-report/news-tone";
 import { SignalStrip } from "@/components/stock-report/signal-ui";
 import { stockSignalsInput } from "@/components/stock-report/signals-input";
 import { buildStockSignals, type StockSignals } from "@/lib/stock-signals";
-import { StockBelowSkeleton } from "@/components/stock-report/skeleton";
+import { StockBelowSkeleton, StockChangedSkeleton } from "@/components/stock-report/skeleton";
 import { StockRelatedRow } from "@/components/seo/stock-family-links";
 import { StockViewTracker } from "@/components/stock-view-tracker";
 // Split into its own chunk: it only shows for a ticker we do not cover (and carries the animation library).
@@ -49,7 +50,10 @@ import { presumedStockIdentity, samePresumedStock } from "@/lib/stock-page-ident
 import { sectorSlugForIntel } from "@/lib/sector-slugs";
 import { getRedditContextForTicker, getRedditCues, resolveRedditContextForSymbol } from "@/lib/reddit-cues";
 import type { RedditTickerContext } from "@/lib/reddit-cues-shared";
-import { getNewsForTicker, type NewsArticle } from "@/lib/news";
+import { getNewsForTicker, getTimelineNews, type NewsArticle } from "@/lib/news";
+import { getSectorMedianPe } from "@/lib/seo/family-data";
+import { getSectorMedians } from "@/lib/sector-medians";
+import { getScreenerSnapshot } from "@/lib/screener";
 import { getLatestTechnicals } from "@/lib/technicals";
 import { currencySymbolFor, decodeTextEntities } from "@/lib/utils";
 import {
@@ -188,6 +192,16 @@ async function ReportBelowStream({
       <StockReportBelow data={data} extras={loaded} signals={judged} />
     </>
   );
+}
+
+/** What changed, once the timeline's reads are in, for its place beside the read (components/stock-report/below.tsx). */
+async function ChangedStream({ data, extras }: { data: ReportData; extras: Promise<ReportExtras> }) {
+  // The newest filing's risk changes become one row of the timeline; a failed read just leaves the row out.
+  const [loaded, filing] = await Promise.all([
+    extras,
+    data.market === "US" ? getFilingChangesView(data.stock.ticker).catch(() => null) : Promise.resolve(null),
+  ]);
+  return <StockChangedPanel data={data} extras={loaded} filing={filing} />;
 }
 
 /** The good and watch tally beside the call, once every section it counts has loaded (lib/stock-signals.ts). */
@@ -677,7 +691,8 @@ export async function StockPageStream({ params }: Props) {
       // The post-earnings write-up is free (lib/entitlements.ts); only the pre-earnings read is covered.
       earningsLocked: false,
       lastEarningsDate: pastEarnings[pastEarnings.length - 1]?.event_date ?? null,
-      powerTrades: (congressTrades ?? []).filter(
+      // Congress members' trades are the ownership detail (Pro, lib/entitlements.ts ownership_detail): not in What changed otherwise.
+      powerTrades: (viewer.plan === "pro" ? congressTrades ?? [] : []).filter(
         (trade) => now.getTime() - new Date(`${trade.transaction_date.slice(0, 10)}T00:00:00Z`).getTime() <= 180 * 86_400_000,
       ),
       reddit: cue
@@ -775,6 +790,18 @@ export async function StockPageStream({ params }: Props) {
     series: longSeries ? { ...longSeries, closes: [] } : null,
     multiple: snapshotHistory.multiple,
     facts: stockFacts,
+    sectorPe: await getSectorMedianPe(sectorLabel || stock.sector || null),
+    sectorMedians: isUS ? await getSectorMedians({ ticker: stock.ticker, sector: sectorLabel || stock.sector, industry: industryLabel || stock.industry }) : null,
+    scoreHidden: !hasLevels && Boolean(intelPro?.pillars),
+    sp500: isUS
+      ? await getScreenerSnapshot()
+          .then((snapshot) => {
+            const spy = snapshot?.extras.find((row) => row.symbol === "SPY");
+            const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+            return spy ? { m1: num(spy.ret_1m), m3: num(spy.ret_3m) } : null;
+          })
+          .catch(() => null)
+      : null,
     // The past year's range and the yield worked out from today's price, so neither can contradict the quote.
     fundamentals: consistentFundamentals(stock.fundamentals ?? null, {
       closes: dailySeries[stock.ticker] ?? null,
@@ -809,11 +836,13 @@ export async function StockPageStream({ params }: Props) {
     technicalsPromise,
     sectorPeersPromise,
     instrumentViewPromise,
-  ]).then(([recentNews, redditTickerContext, ownership, technicals, sectorPeers, instrumentViewLoaded]) => {
+    // Three weeks of headlines for the timeline: the news part above holds only the newest few (lib/news.ts).
+    market === "US" ? getTimelineNews(market, stock.ticker) : Promise.resolve([] as NewsArticle[]),
+  ]).then(([recentNews, redditTickerContext, ownership, technicals, sectorPeers, instrumentViewLoaded, timelineNews]) => {
     const cue = redditTickerContext?.cue;
     const redditPosts = redditTickerContext?.ticker_post_count ?? 0;
     return {
-      timeline: buildTimeline(recentNews, shouldLoadAI ? instrumentViewLoaded : null, redditTickerContext),
+      timeline: buildTimeline([...recentNews, ...timelineNews], shouldLoadAI ? instrumentViewLoaded : null, redditTickerContext),
       technicals,
       ownership,
       congress: congressTrades,
@@ -885,6 +914,11 @@ export async function StockPageStream({ params }: Props) {
               <StockRelatedRow ticker={displayStock.ticker} />
             </Suspense>
           ) : null
+        }
+        changed={
+          <Suspense fallback={<StockChangedSkeleton />}>
+            <ChangedStream data={data} extras={extrasPromise} />
+          </Suspense>
         }
         below={
           <Suspense fallback={<StockBelowSkeleton />}>

@@ -34,14 +34,15 @@ export type SectionId =
   | "technicals"
   | "peers";
 
+/** The tabs in the order they show (below.tsx reads the keys in order): Price trend right after Overview (owner, Nov 30). */
 export const SECTION_LABELS: Record<SectionId, string> = {
   overview: "Overview",
+  technicals: "Price trend",
   financials: "Financials",
   valuation: "Valuation",
   earnings: "Earnings",
   ownership: "Who owns it",
   news: "News",
-  technicals: "Price trend",
   peers: "Rivals",
 };
 

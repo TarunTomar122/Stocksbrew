@@ -1,4 +1,3 @@
-import { SignedBar, barDomain } from "@/components/oa/kit/tone";
 import { SquircleCard } from "@/components/oa/squircle";
 import { Reveal } from "@/components/reveal";
 import { StockLogo } from "@/components/stock-logo";
@@ -11,20 +10,21 @@ import { extraFacts, type PlainCall } from "@/lib/portfolio-home/stocks";
 import { exampleBookOnce } from "@/lib/portfolio-home/stocks-server";
 import { exampleReasonChecks } from "@/lib/thesis-watch/server";
 
-import { CARD_HOVER, ChangeText, EmptyRow, fmtPrice } from "./shared";
+import { shortFact } from "@/components/stock-report/format";
+import { getScreenerSnapshot } from "@/lib/screener";
+
+import { CARD_HOVER, ChangeText, EmptyRow } from "./shared";
 import Link from "next/link";
 
-const CALL_CHIP: Record<PlainCall, string> = {
-  "Buy more": "bg-emerald-600/10 text-emerald-800 dark:text-emerald-300",
-  Keep: "bg-oa-accent text-oa-fg",
-  "Sell some": "bg-amber-500/15 text-amber-900 dark:text-amber-300",
-};
+const GOOD_WORDS = /\b(?:grew|grow|rose|beat|raised|up \d|gained|higher|record|strong|cheaper)\b/i;
+const BAD_WORDS = /\b(?:fell|fall|down|dropped|missed|cut|lower|weaker|slow(?:ed|ing)?|pricier|expensive|shrank|declin\w*|lost)\b/i;
 
-/** "+2.3%", "−1.6%": a month's move, one decimal. */
-function signedMonth(pct: number): string {
-  if (Math.abs(pct) < 0.05) return "0.0%";
-  return `${pct > 0 ? "+" : "−"}${Math.abs(pct).toFixed(1)}%`;
-}
+/** Each column's header, tinted by its call. */
+const CALL_HEAD: Record<PlainCall, string> = {
+  "Buy more": "bg-[color-mix(in_srgb,var(--signal-bullish)_10%,transparent)] text-signal-bullish",
+  Keep: "bg-oa-bg text-oa-fg",
+  "Sell some": "bg-[color-mix(in_srgb,var(--signal-bearish)_9%,transparent)] text-signal-bearish",
+};
 
 /**
  * Proof two: one call on each stock you own. The example portfolio from My stocks (/portfolio), with the same
@@ -53,86 +53,78 @@ export async function OnePlace() {
   }
 
   const prices = pricesWords(view.pricesDay);
-  // Every card's month on one scale, the S&P 500's month among the ends so its tick always lands on the track.
-  const monthDomain = barDomain([...view.rows.map((row) => row.monthPct), view.marketMonthPct]);
-  const market = view.marketMonthPct;
-  const tone = view.day ? (view.day.pct >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400") : "";
+  // Grouped by what we'd do (owner, Nov 30: "too bad, we need something better"): three columns, one per call, each
+  // stock one row with its day's move and one short reason. Funds have no call, so they leave the example; so do the
+  // lines that are about the example itself (a tax loss, its share of the book) rather than the company.
+  const reasonOf = (line: string | null | undefined) => {
+    if (!line || /book for tax|of the example,|biggest holding/i.test(line)) return null;
+    // "The example's reason for owning it is weaker: Viking Global sold…" says the part after the colon.
+    let text = line.replace(/^[^:]{0,60}:\s*/, "").replace(/,\s*in a filing on [^.]+/i, "");
+    text = text.charAt(0).toUpperCase() + text.slice(1);
+    return shortFact(text, 14) || null;
+  };
+  // Three rows a column (owner, Nov 30: "one is too few"): the example's own stocks first, then the largest covered
+  // stocks with the same call, each with our call's own reason. The footnote says "example stocks", not portfolio.
+  const snapshot = await getScreenerSnapshot().catch(() => null);
+  const byTicker = new Map((snapshot?.rows ?? []).map((row) => [row.symbol, row]));
+  const CALL_OF: Record<PlainCall, string> = { "Buy more": "Add", Keep: "Hold", "Sell some": "Trim" };
+  const shown = new Set(view.rows.map((row) => row.ticker));
+  const columns = (["Buy more", "Keep", "Sell some"] as PlainCall[]).map((call) => {
+    const own = view.rows
+      .filter((row) => row.call === call)
+      .map((row) => ({ ticker: row.ticker, dayPct: row.dayPct, reason: reasonOf(row.line) ?? reasonOf(byTicker.get(row.ticker)?.call_reason) }));
+    // A filler's reason must point the way of its call: "sales grew 36%" under Sell some reads as the opposite.
+    const agrees = (reason: string | null | undefined) =>
+      !reason ? false : call === "Buy more" ? GOOD_WORDS.test(reason) && !BAD_WORDS.test(reason) : call === "Sell some" ? BAD_WORDS.test(reason) && !GOOD_WORDS.test(reason) : true;
+    const fill = (snapshot?.rows ?? [])
+      .filter((row) => row.call === CALL_OF[call] && !shown.has(row.symbol) && !row.benchmark && !row.uncovered && typeof row.market_cap === "number" && agrees(row.call_reason))
+      .sort((a, b) => (b.market_cap ?? 0) - (a.market_cap ?? 0))
+      .slice(0, Math.max(0, 3 - own.length))
+      .map((row) => ({ ticker: row.symbol, dayPct: typeof row.day_pct === "number" ? row.day_pct : null, reason: reasonOf(row.call_reason) }));
+    return { call, rows: [...own, ...fill].slice(0, 3) };
+  });
   return (
     <Reveal delay={60}>
-      <div className="oa-surface overflow-hidden border border-oa-border bg-oa-card">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-oa-border px-4 py-3.5 sm:px-5">
-          {/* The portfolio's value and the day's move only: the cards below already say what it holds (owner rule 8). */}
-          <p className="oa-mono flex items-baseline gap-2.5 tabular-nums">
-            <span className="text-[22px] font-semibold leading-7 tracking-[-0.01em] text-oa-fg">{view.value}</span>
-            {view.day ? (
-              <span className="text-[15px] leading-6">
-                <span className={`font-medium ${tone}`}>{view.day.text}</span> <span className="font-sans text-oa-muted-fg">{view.day.when}</span>
-              </span>
-            ) : null}
-          </p>
-          {/* The snapshot's day, said once: the same prices as /portfolio, /briefing and /inbox (judges, ship 42). */}
-          <p className="text-[13px] leading-5 text-oa-muted-fg">
-            Example portfolio, not real money.{prices ? ` Prices from ${prices}.` : ""}
-          </p>
-        </div>
-        {/* Small stock cards, as on My stocks (owner rule 3): logo, the call, the day's move and one fact. */}
-        <ul className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
-          {view.rows.map((row) => (
-            <li key={row.ticker} className="min-w-0">
-              <Link
-                prefetch={false}
-                href={`/stock/${encodeURIComponent(row.ticker)}`}
-                className={`oa-surface flex h-full flex-col border border-oa-border bg-oa-bg px-3.5 py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-oa-fg/20 ${CARD_HOVER}`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <StockLogo ticker={row.ticker} size={22} circle />
-                  <span className="oa-mono text-[14.5px] font-semibold text-oa-fg">{row.ticker}</span>
-                  {row.call ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-medium ${CALL_CHIP[row.call]}`}>{row.call}</span> : null}
-                  {/* The price beside the day's move (owner rule 4: every stock card shows its current price). */}
-                  <span className="oa-mono ml-auto flex shrink-0 items-baseline gap-1.5 tabular-nums">
-                    {row.price !== null ? <span className="text-[14px] text-oa-fg">{fmtPrice(row.price)}</span> : null}
-                    {row.dayPct !== null ? <ChangeText pct={row.dayPct} className="text-[15px] font-semibold" /> : null}
-                  </span>
-                </span>
-                {/* The one thing that matters for it now; its month is the bar below, not written out. */}
-                {row.line ? <span className="mt-1.5 block text-pretty text-[13.5px] leading-[19px] text-oa-muted-fg">{row.line}</span> : null}
-                {/* Its past month against the S&P 500's (the tick), on one scale for every card: a picture rather than
-                    "4.0 points behind the S&P 500" written out on half the cards (owner rules 1 and 4). */}
-                {row.monthPct !== null ? (
-                  <span
-                    className="mt-auto flex items-center gap-2.5 pt-2.5"
-                    title={`Past month: ${row.ticker} ${signedMonth(row.monthPct)}${market !== null ? `, S&P 500 ${signedMonth(market)}` : ""}`}
-                  >
-                    <SignedBar value={row.monthPct} domain={monthDomain} mark={market} markColor="var(--oa-primary)" className="min-w-0 flex-1 !h-1.5 !bg-[color-mix(in_srgb,var(--oa-fg)_8%,transparent)]" />
-                    <span className={`oa-mono w-14 shrink-0 text-right text-[12.5px] tabular-nums ${row.monthPct >= 0.05 ? "text-emerald-700 dark:text-emerald-400" : row.monthPct <= -0.05 ? "text-red-700 dark:text-red-400" : "text-oa-muted-fg"}`}>
-                      {signedMonth(row.monthPct)}
-                    </span>
-                  </span>
-                ) : null}
-              </Link>
-            </li>
-          ))}
-        </ul>
-        {/* The bars' key, once for every card (owner rule 1): the bar is the stock's past month, the tick the S&P 500's
-            (when its month is known for the same days). */}
-        {view.rows.some((row) => row.monthPct !== null) ? (
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 pb-3.5 text-[12.5px] leading-5 text-oa-muted-fg sm:px-5">
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="inline-flex h-1.5 w-4 overflow-hidden rounded-full">
-                <span className="w-1/2 bg-[var(--signal-bearish)]" />
-                <span className="w-1/2 bg-[var(--signal-bullish)]" />
-              </span>
-              Past month
-            </span>
-            {market !== null ? (
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="inline-block h-3 w-0.5 rounded-full bg-oa-primary" />
-                S&amp;P 500 <span className="oa-mono tabular-nums text-oa-fg">{signedMonth(market)}</span>
-              </span>
-            ) : null}
-          </p>
-        ) : null}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {columns.map((column) => (
+          <section key={column.call} aria-label={column.call} className="oa-surface flex min-w-0 flex-col overflow-hidden border border-oa-border bg-oa-card">
+            <h3 className={`px-4 py-3 text-[16px] font-semibold leading-6 ${CALL_HEAD[column.call]}`}>
+              {column.call}
+              <span className="ml-2 text-[13px] font-normal opacity-70">{column.rows.length}</span>
+            </h3>
+            {column.rows.length ? (
+              <ul className="flex flex-col">
+                {column.rows.map((row) => {
+                  const reason = row.reason;
+                  return (
+                    <li key={row.ticker} className="border-t border-oa-border">
+                      <Link
+                        prefetch={false}
+                        href={`/stock/${encodeURIComponent(row.ticker)}`}
+                        className={`flex items-start gap-3 px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-oa-fg/20 ${CARD_HOVER}`}
+                      >
+                        <StockLogo ticker={row.ticker} size={28} circle />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className="oa-mono text-[15px] font-semibold text-oa-fg">{row.ticker}</span>
+                            {row.dayPct !== null ? <ChangeText pct={row.dayPct} className="oa-mono text-[14px] font-medium tabular-nums" /> : null}
+                          </span>
+                          {reason ? <span className="mt-0.5 block text-pretty text-[13.5px] leading-[19px] text-oa-muted-fg">{reason}</span> : null}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="border-t border-oa-border px-4 py-3 text-[13.5px] text-oa-muted-fg">Nothing here today.</p>
+            )}
+          </section>
+        ))}
       </div>
+      <p className="mt-3 text-center text-[13px] leading-5 text-oa-muted-fg">
+        Example stocks{prices ? ` · prices from ${prices}` : ""}
+      </p>
     </Reveal>
   );
 }

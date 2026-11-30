@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { unstable_cache } from "next/cache";
 
 import { loadPriceSeries, PRICE_SOURCE } from "@/lib/backtest";
 import { thinCurve, type ChartCurve } from "@/lib/backtest/chart";
@@ -248,4 +249,43 @@ export async function loadBasket(
     benchmarkRow: snapshot.extras.find((row) => row.symbol === BASKET_BENCHMARK) ?? null,
     coveredCount: snapshot.rows.filter((row) => !row.benchmark && !row.uncovered).length,
   };
+}
+
+/* ── the builder's ready-made examples ──────────────────────────────────── */
+
+export type ExamplePreview = { text: string; count: number; symbols: string[]; avg1y: number | null; benchmark1y: number | null };
+
+/**
+ * Each example request matched against today's stocks with the rules alone (no model read, nothing stored), so the
+ * builder can show what it makes before anyone types (owner, Nov 30: "this page needs to be better"): the stock count,
+ * the first three, and the average past-year move of the shown members against the S&P 500's. An example the rules
+ * cannot read, or one that matches nothing, is left out.
+ */
+async function readExamplePreviews(texts: readonly string[]): Promise<ExamplePreview[]> {
+  const [snapshot, themes, industries] = await Promise.all([getScreenerSnapshot().catch(() => null), themeLines(), catalogIndustries()]);
+  if (!snapshot) return [];
+  const bench = snapshot.extras.find((row) => row.symbol === BASKET_BENCHMARK)?.ret_1y ?? null;
+  const out: ExamplePreview[] = [];
+  for (const text of texts) {
+    const parse = settleLeftover(parseBasketRequest(text));
+    if (isEmptySpec(parse.spec)) continue;
+    const match = matchBasket(withoutCall(parse.spec), { rows: snapshot.rows, themes, industries });
+    if (!match.members.length) continue;
+    const shown = match.members.slice(0, BASKET_SHOWN);
+    const moves = shown.map((member) => member.row.ret_1y).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    out.push({
+      text,
+      count: match.members.length,
+      symbols: shown.slice(0, 3).map((member) => member.row.symbol),
+      avg1y: moves.length >= 3 ? moves.reduce((sum, value) => sum + value, 0) / moves.length : null,
+      benchmark1y: typeof bench === "number" && Number.isFinite(bench) ? bench : null,
+    });
+  }
+  return out;
+}
+
+const getExamplePreviewsCached = unstable_cache((texts: string[]) => readExamplePreviews(texts), ["basket-example-previews-v1"], { revalidate: 3600 });
+
+export function getExamplePreviews(texts: readonly string[]): Promise<ExamplePreview[]> {
+  return getExamplePreviewsCached([...texts]).catch(() => []);
 }

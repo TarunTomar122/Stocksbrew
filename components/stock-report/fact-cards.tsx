@@ -18,8 +18,9 @@ function rowStyle(count: number): CSSProperties {
 }
 // Cards in one row are the same height (the grid stretches them); the row itself keeps its natural height, so a card
 // is never padded out to a taller neighbouring column (council, Nov 12).
+// On a narrow column (a phone) the cards sit in one row that scrolls sideways, not a tall stack (owner, Nov 30).
 const ROW =
-  "grid grid-cols-1 gap-3 [@container(min-width:30rem)]:grid-cols-[repeat(var(--n),minmax(0,1fr))]";
+  "flex snap-x gap-3 overflow-x-auto [scrollbar-width:none] [@container(min-width:30rem)]:grid [@container(min-width:30rem)]:grid-cols-[repeat(var(--n),minmax(0,1fr))] [@container(min-width:30rem)]:overflow-visible";
 const CARD = "min-w-0 rounded-lg border border-oa-border bg-oa-bg px-3 py-2.5 [container-type:inline-size]";
 
 /**
@@ -49,13 +50,15 @@ export function FactCards({ lines, label }: { lines: ReadonlyArray<EvidenceLine>
   if (!cards.length) return null;
   return (
     <div className="[container-type:inline-size]">
-      <ul role="list" aria-label={label} className={ROW} style={rowStyle(cards.length)}>
+      {/* Three cards share the row; one or two size to what they say, never one card stretched across the page
+          (owner, Nov 30: "why this card stretching"). */}
+      <ul role="list" aria-label={label} className={cards.length >= 3 ? ROW : "flex flex-wrap gap-3"} style={cards.length >= 3 ? rowStyle(cards.length) : undefined}>
         {cards.map((line) => {
           const card = line.card;
           const color = card.tone ? TONE_COLOR[card.tone] : "var(--oa-fg)";
           return (
             // The full sentence stays readable to a screen reader; the source is the hover title.
-            <li key={line.id} className={CARD} title={line.source} aria-label={line.text}>
+            <li key={line.id} className={`${CARD} ${cards.length >= 3 ? "w-[72%] shrink-0 snap-start [@container(min-width:30rem)]:w-auto" : "w-full sm:w-auto sm:min-w-[15rem]"}`} title={line.source} aria-label={line.text}>
               <div aria-hidden="true" className="min-w-0">
                 <p className="oa-mono text-[24px] font-semibold leading-7 tracking-[-0.01em]" style={{ color }}>
                   {card.figure}

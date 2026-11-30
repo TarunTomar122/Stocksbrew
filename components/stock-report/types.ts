@@ -7,6 +7,7 @@ import type { NewsArticle } from "@/lib/news";
 import type { PowerTrade } from "@/lib/power-trades";
 import type { PreEarningsIntelDoc } from "@/lib/pre-earnings-intel-shared";
 import type { LivePremarketQuote } from "@/lib/premarket-shared";
+import type { SectorMedians } from "@/lib/sector-medians-shared";
 import type { SectorPeerRow, StockFacts, StockFundamentals, StockSummary } from "@/lib/stock";
 import type { ChartEvent, ChartRange, MultipleHistory } from "@/lib/stock-chart";
 import type { StockPriceSeries } from "@/lib/stock-events";
@@ -16,6 +17,10 @@ import type { StockTimelineItem, StockTimelineUpcoming } from "@/lib/stock-timel
 import type { StockTechnicals } from "@/lib/technicals";
 import type { StockIntelPro } from "@/lib/types";
 import type { CallEvidence } from "@/lib/call-evidence";
+import type { ReportRow } from "./earnings-history";
+import type { Outlet } from "./news-outlets";
+import type { CongressSummary, InsiderSummary } from "./owner-summary";
+import type { TrendPoint } from "./price-trend";
 
 /**
  * The top of the stock report, assembled in `stock-page-stream.tsx` from the
@@ -77,6 +82,14 @@ export type ReportData = {
 
   facts: StockFacts | null;
   fundamentals: StockFundamentals | null;
+  /** The middle price / earnings of the covered stocks in its sector (lib/seo/family-data.ts), for the key facts. */
+  sectorPe?: number | null;
+  /** The middle growth, margins, returns, debt and yields of the covered stocks in its sector (lib/sector-medians.ts), for Key figures. */
+  sectorMedians?: SectorMedians | null;
+  /** The stock has a fundamentals score this viewer's plan does not open (`intelPro` was stripped on the server). */
+  scoreHidden?: boolean;
+  /** The S&P 500's (SPY's) price change over a month and three months, for the Price trend tab's return cards. */
+  sp500?: { m1: number | null; m3: number | null } | null;
   intelPro: StockIntelPro | null;
 
   earnings: {
@@ -116,7 +129,12 @@ export type SectionStock = Pick<
   "ticker" | "name" | "instrument_id" | "price" | "day_change_pct" | "description" | "sector" | "industry" | "exchange" | "country"
 >;
 
-/** The ownership the section draws: eight fund rows and four exits are shown, so only those travel, with the full counts. */
+/**
+ * The ownership the section draws. The totals (insiders, funds, Congress) are worked out on the server from every row
+ * and are open to everyone; the rows themselves travel only when the viewer may see them (`detailLocked` false:
+ * Pro, or a showcase stock; lib/entitlements.ts `ownership_detail`). Locked, the rows are empty arrays, never hidden
+ * in the browser. Eight fund rows and four exits are the most shown, so only those travel.
+ */
 export type SectionOwnership = {
   funds:
     | (NonNullable<StockOwnership["funds"]> & {
@@ -127,13 +145,31 @@ export type SectionOwnership = {
       })
     | null;
   insiders: StockOwnership["insiders"];
+  /** The names, amounts and dates are part of Pro: rows, congress trades and the largest holders were left out. */
+  detailLocked: boolean;
+  /** The viewer's plan, for the lock line's words and action. */
+  plan: ReportData["gate"]["plan"];
+  /** Insider totals over every trade listed; null without an insider feed. */
+  insiderTotals: InsiderSummary | null;
+  /** The most notable fund move in words ("Buffett added 12%"), only when the detail is open. */
+  fundNote: string | null;
+  /** Congress totals over the last 12 months; null when the congressional feed does not cover this market. */
+  congressTotals: CongressSummary | null;
+  /** Trades of $50K or more in the last 12 months, which the open list shows (owner-summary.ts CONGRESS_LIST_MIN). */
+  congressListed: number;
 };
 
 /** A headline's tone as /news reads it: the model's label, else the headline's own words (news-tone.ts). */
 export type HeadlineTone = "positive" | "negative" | "neutral";
 
-/** One news row in the News section: only what the row shows, with its tone (null when none was read). */
-export type SectionNewsArticle = Pick<NewsArticle, "id" | "title" | "url" | "source_name" | "published_at"> & { tone: HeadlineTone | null };
+/**
+ * One news row in the News section: only what the row shows, with its tone (null when none was read) and the outlet
+ * that wrote it (news-outlets.ts), which is not always the feed that carried it.
+ */
+export type SectionNewsArticle = Pick<NewsArticle, "id" | "title" | "url" | "source_name" | "published_at"> & {
+  tone: HeadlineTone | null;
+  outlet: Outlet;
+};
 
 /**
  * What the report's sections (Overview, Financials, ... Peers) read, and no
@@ -166,4 +202,23 @@ export type SectionData = {
   /** The long price history's summary; its chart ranges are left out (the chart has its own copy). */
   series: Omit<StockPriceSeries, "ranges" | "closes"> | null;
   multiple: ReportData["multiple"];
+  /** The sector's middle figures for Overview's Key figures; null for a stock outside the US coverage. */
+  sectorMedians: SectorMedians | null;
+  /** The sector's middle trailing P/E, the one Key facts compares with (lib/seo/family-data.ts). */
+  sectorPe: number | null;
+  /** The fundamentals score is held back for this plan: Overview shows its unlock card, never a number. */
+  scoreLocked: boolean;
+  /** The last six months of closes with their 20-, 50- and 200-day averages, for the Price trend chart (price-trend.ts). */
+  trend: TrendPoint[] | null;
+  /** The S&P 500's month and three-month change, for the return cards. */
+  sp500?: { m1: number | null; m3: number | null } | null;
+  /** Past reports newest first: EPS against the estimate and the stock's move that day (earnings-history.ts). */
+  reports: ReportRow[];
+  /**
+   * The next report is within the pre-earnings window but this viewer's plan does not open the read (the server sent
+   * none): the Earnings tab shows one lock line. False when the read is open or there is no report coming.
+   */
+  preLocked: boolean;
+  /** The viewer's plan, for lock lines. */
+  plan: ReportData["gate"]["plan"];
 };

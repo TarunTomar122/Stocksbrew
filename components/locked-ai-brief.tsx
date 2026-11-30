@@ -40,21 +40,22 @@ export function LockedAiBrief({
     );
   }
 
+  // Signed out: one quiet line, not a big invitation card (owner, Nov 30: "wtf is this old style").
   return (
-    <RadarBriefInvitation
-      ticker={ticker}
-      action={
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-3 sm:px-4">
+      <p className="text-[14px] leading-5 text-oa-muted-fg">{`No brief on ${ticker} yet.`}</p>
+      <div className="oa-track-outline [&_button]:h-8 [&_button]:px-3 [&_button]:text-[13px]">
         <TrackButton
           ticker={ticker}
           instrumentId={instrumentId}
           tier="free"
           isSubscribed={false}
           isTracked={false}
-          untrackedLabel={`Track ${ticker} to generate`}
-          signedOutLabel="Sign in to generate"
+          untrackedLabel={`Follow ${ticker} to get one`}
+          signedOutLabel="Sign in to get one"
         />
-      }
-    />
+      </div>
+    </div>
   );
 }
 

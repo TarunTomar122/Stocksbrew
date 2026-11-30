@@ -37,7 +37,8 @@ function CheckIcon() {
   );
 }
 
-export function EmailCapture({ source, ticker, className = "" }: { source: CaptureSource; ticker?: string; className?: string }) {
+/** `stacked`: the words over the field on every width, for a half-width column (the stock page, beside the risks). */
+export function EmailCapture({ source, ticker, className = "", stacked = false }: { source: CaptureSource; ticker?: string; className?: string; stacked?: boolean }) {
   const { user, initialAuthed } = useUser();
   const [status, setStatus] = React.useState<Status>("idle");
   const [error, setError] = React.useState("");
@@ -98,7 +99,7 @@ export function EmailCapture({ source, ticker, className = "" }: { source: Captu
   return (
     <section
       aria-label={promise}
-      className={`oa-surface flex flex-col gap-2 border border-oa-border bg-oa-card px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 ${className}`}
+      className={`oa-surface flex flex-col gap-2 border border-oa-border bg-oa-card px-3.5 py-3 sm:px-4 ${stacked ? "" : "sm:flex-row sm:items-center sm:justify-between sm:gap-4"} ${className}`}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="flex items-center gap-2 text-[14.5px] font-medium leading-5 text-oa-fg">
@@ -119,7 +120,7 @@ export function EmailCapture({ source, ticker, className = "" }: { source: Captu
           {SENT_COPY}
         </p>
       ) : (
-        <form onSubmit={submit} method="post" action="/api/email/subscribe" className="relative flex w-full items-center gap-2 sm:w-auto">
+        <form onSubmit={submit} method="post" action="/api/email/subscribe" className={`relative flex w-full items-center gap-2 ${stacked ? "" : "sm:w-auto"}`}>
           <div aria-hidden className="absolute -left-[9999px] top-auto size-px overflow-hidden">
             <label>
               Website

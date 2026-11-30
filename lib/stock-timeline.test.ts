@@ -80,6 +80,7 @@ describe("buildStockTimeline", () => {
   it("merges every source newest first and keeps each row's source", () => {
     const { items, upcoming } = buildStockTimeline({
       ticker: "NVDA",
+      companyName: "NVIDIA Corporation",
       now,
       move: { asOf: "2026-11-09T19:00:00Z", dayChangePct: -5, headline: "Nvidia slides as board probes CEO" },
       news: [article({}), article({ id: "a2", url: "https://example.com/a?utm=2", title: "Duplicate by url" })],
@@ -176,6 +177,12 @@ describe("buildStockTimeline", () => {
         article({ id: "j4", url: "https://example.com/j4", title: "What would a Credit Squeeze do to Constellation Energy stock?", summary: "" }),
         article({ id: "j5", url: "https://example.com/j5", title: "Constellation Energy sinks 10% in a week", summary: "", sentiment_label: undefined }),
         article({ id: "j6", url: "https://example.com/j6", title: "How investors may Respond to Constellation Energy stock", summary: "" }),
+        article({ id: "j7", url: "https://example.com/j7", title: "Could $5,000 in Constellation Energy stock set you up for Life? (Hint: Yes, but there's a catch)", summary: "" }),
+        article({ id: "j8", url: "https://example.com/j8", title: "Constellation Energy Draws fresh investor focus", summary: "" }),
+        article({ id: "j9", url: "https://example.com/j9", title: "Constellation Energy corporation stock price, news, quote and history", summary: "" }),
+        article({ id: "j10", url: "https://example.com/j10", title: "Constellation Energy holds an investor day in New York", summary: "" }),
+        article({ id: "j11", url: "https://example.com/j11", title: "Energy Fuels rallies 14%", summary: "" }),
+        article({ id: "j12", url: "https://example.com/j12", title: "CEG investors have opportunity to lead Constellation Energy Securities Fraud lawsuit with SBS Law", summary: "" }),
       ],
     });
     expect(items.map((item) => item.id)).toEqual(["news-j5"]);
@@ -220,9 +227,9 @@ describe("timelineHeadline", () => {
       ticker: "JPM",
       companyName: "JPMorgan Chase & Co.",
       now,
-      news: [article({ title: "JPMorgan Announces Cash Distributions For The JPMorgan ETFs", source_name: "Yahoo Finance", published_at: "2026-11-09T12:00:00Z" })],
+      news: [article({ title: "JPMorgan Announces Quarterly Dividend Increase For Shareholders", source_name: "Yahoo Finance", published_at: "2026-11-09T12:00:00Z" })],
     });
-    expect(items.find((item) => item.kind === "news")?.title).toBe("JPMorgan announces cash distributions for the JPMorgan ETFs");
+    expect(items.find((item) => item.kind === "news")?.title).toBe("JPMorgan announces quarterly dividend increase for shareholders");
   });
 });
 

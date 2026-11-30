@@ -212,6 +212,19 @@ const TABLE = {
     pro: open,
     lock: NO_LOCK,
   },
+  // Who owns it, row by row (components/stock-report/section-data.ts strips the rows on the server): the tab's verdict
+  // and each group's totals stay open to everyone; the names, amounts and dates behind them are Pro (owner, Nov 30).
+  ownership_detail: {
+    name: "Who owns it in detail: each insider, fund and congressional trade, and the largest holders",
+    group: "Research",
+    anon: locked,
+    free: locked,
+    pro: open,
+    lock: {
+      title: "Who is buying and selling is part of Pro",
+      body: "The totals for insiders, funds and Congress are free on every stock. Each name, amount and date comes with Pro.",
+    },
+  },
   wire: {
     name: "The wire, calendar, filings and every market",
     group: "Research",

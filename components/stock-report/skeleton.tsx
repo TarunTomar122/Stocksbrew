@@ -85,37 +85,39 @@ export function StockReportSkeleton() {
   );
 }
 
-function BelowBones() {
+/** What changed while its reads finish: a panel of week cards, in its place beside the read (report.tsx). */
+export function StockChangedSkeleton() {
   return (
-    <>
+    <div className="flex h-full min-w-0 flex-col" aria-busy="true" aria-label="Loading what changed">
       <PanelBone>
         <div className="border-b border-oa-border px-3.5 py-2.5 sm:px-4">
           <Bone className="h-3 w-28" />
         </div>
-        {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-3 border-b border-oa-border px-3.5 py-2.5 last:border-b-0 sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-4">
-            <Bone className="h-3.5 w-12" />
-            <div>
-              <Bone className="h-4 w-4/5" />
-              <Bone className="mt-1.5 h-3 w-2/5" />
-            </div>
-          </div>
-        ))}
+        <div className="flex flex-col gap-2 px-3.5 py-3 sm:px-4">
+          <Bone className="h-3 w-20" />
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Bone key={index} className="ml-6 h-12" />
+          ))}
+        </div>
       </PanelBone>
-      <div className="flex gap-4 border-b border-oa-border pb-3 pt-1">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <Bone key={index} className="h-4 w-16 shrink-0" />
-        ))}
-      </div>
-    </>
+    </div>
   );
 }
 
-/** The lower half while its reads finish: what changed, then the section tabs (below.tsx). */
+function BelowBones() {
+  return (
+    <div className="flex gap-4 border-b border-oa-border pb-3 pt-1">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <Bone key={index} className="h-4 w-16 shrink-0" />
+      ))}
+    </div>
+  );
+}
+
+/** The lower half while its reads finish: the section tabs (below.tsx); what changed has its own (StockChangedSkeleton). */
 export function StockBelowSkeleton() {
   return (
-    // Marked as the "Our view" part, where what changed appears on a phone.
-    <div data-phone-section="view" className="flex min-w-0 flex-col gap-4" aria-busy="true" aria-label="Loading what changed">
+    <div data-phone-section="view" className="flex min-w-0 flex-col gap-4" aria-busy="true" aria-label="Loading the report">
       <BelowBones />
     </div>
   );

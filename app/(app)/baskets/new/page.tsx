@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 
-import { BasketForm, CannotList, ExampleChips } from "@/components/baskets-plain/parts";
+import { BasketForm, CannotList, ExampleCards } from "@/components/baskets-plain/parts";
+import { BASKET_EXAMPLES } from "@/lib/baskets-plain/examples";
 import { AppPage, Delta, NUM, PageHead, Panel, fmtDay } from "@/components/oa/kit";
 import { readFollowedBaskets, sinceFollow } from "@/lib/baskets-plain/follow";
-import { BASKET_BENCHMARK } from "@/lib/baskets-plain/server";
+import { BASKET_BENCHMARK, getExamplePreviews } from "@/lib/baskets-plain/server";
 import { parseBasketRequest, settleLeftover, type BasketCannot } from "@/lib/baskets-plain/parse";
 import { isEmptySpec, specSentence } from "@/lib/baskets-plain/spec";
 import { getViewer } from "@/lib/entitlements-server";
@@ -66,7 +67,7 @@ const WHY: Record<string, string> = {
 };
 
 export default async function NewBasketPage({ searchParams }: Props) {
-  const viewer = await getViewer();
+  const [viewer, previews] = await Promise.all([getViewer(), getExamplePreviews(BASKET_EXAMPLES)]);
   const raw = typeof searchParams.q === "string" ? searchParams.q.trim().slice(0, 200) : "";
 
   const why = typeof searchParams.why === "string" ? searchParams.why : "";
@@ -86,12 +87,9 @@ export default async function NewBasketPage({ searchParams }: Props) {
   return (
     <AppPage>
       <JsonLd data={toolPageLd("/baskets/new")} />
-      <PageHead
-        title="Build a basket in plain English"
-        lede="We list every stock that fits and test the basket against the S&P 500."
-      />
+      <PageHead title="Build a basket" />
       <Panel>
-        <BasketForm value={raw} autoFocus={!raw} />
+        <BasketForm value={raw} autoFocus={!raw} placeholders={BASKET_EXAMPLES} />
         {problem ? (
           <div role="alert" className="mt-3 border-t border-oa-border pt-3">
             <p className="text-[14.5px] font-medium leading-5 text-oa-fg">{problem.message}</p>
@@ -102,26 +100,11 @@ export default async function NewBasketPage({ searchParams }: Props) {
             </p>
           </div>
         ) : null}
-        <p className="oa-label mt-4">Try one</p>
-        <ExampleChips className="mt-2" />
       </Panel>
 
-      <div className="mt-5 grid gap-3 md:grid-cols-3">
-        <Panel label="What it understands" fill>
-          <p className="text-[13.5px] leading-5 text-oa-fg">
-            Industries and themes from our research (AI, power, chips, banks, defense and 50 more), company size, P/E and “cheap”, sales and earnings growth, dividends and how long they have grown, momentum and distance from the high, debt, margins, analyst ratings and S&P 500 membership.
-          </p>
-        </Panel>
-        <Panel label="What you get" fill>
-          <p className="text-[13.5px] leading-5 text-oa-fg">
-            The rule read back in one sentence, every company that fits with the numbers that put it there, and a backtest over the longest stretch our prices cover, with the biases that flatter it written out.
-          </p>
-        </Panel>
-        <Panel label="What it will not do" fill>
-          <p className="text-[13.5px] leading-5 text-oa-fg">
-            It never adds a company because it sounds right. If part of your request is something we do not hold, it says so instead of guessing.
-          </p>
-        </Panel>
+      {/* Ready-made baskets: what it makes, before anyone types (no explainer cards: owner, Nov 30). */}
+      <div className="mt-5">
+        <ExampleCards previews={previews} />
       </div>
 
       {viewer.uid ? <YourBaskets uid={viewer.uid} /> : null}

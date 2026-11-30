@@ -405,3 +405,47 @@ export async function getNewsForTicker(
 ): Promise<NewsArticle[]> {
   return getNewsForTickerCached(market, ticker.toUpperCase(), options?.days ?? 7, options?.limit ?? TICKER_NEWS_DEFAULT_LIMIT);
 }
+
+// ─── Three weeks of a stock's headlines, for the stock page's "What changed" ───────────────────────────────────
+//
+// The page's news part holds the newest NEWS_LIMIT headlines, which on a busy name (NVDA: hundreds a day) are all
+// from today, so last week's stories never reached the timeline (owner, Nov 30: "why does it not show anything for
+// last week"). This reads the stock's headlines of the last three weeks in one query, newest first and capped, for
+// the timeline to pick each week's few that matter from (lib/stock-timeline.ts). Cached per stock for 15 minutes.
+
+const TIMELINE_NEWS_DAYS = 21;
+const TIMELINE_NEWS_SCAN = 600;
+
+async function getTimelineNewsUncached(market: "US" | "IN", ticker: string): Promise<NewsArticle[]> {
+  if (market !== "US") return [];
+  const upper = ticker.toUpperCase();
+  const cutoff = new Date(Date.now() - TIMELINE_NEWS_DAYS * 86_400_000).toISOString();
+  try {
+    const snap = await adminFirestore
+      .collection("tm_agent_news")
+      .where("stock_tickers", "array-contains", upper)
+      .where("published_at", ">=", cutoff)
+      .orderBy("published_at", "desc")
+      .limit(TIMELINE_NEWS_SCAN)
+      .get();
+    const rows = snap.docs
+      .map((doc) => normalizeAgentArticle(doc.data() as RawEnrichedArticle, market))
+      .filter((article): article is NewsArticle => article !== null)
+      .filter((article) => firmIsSubject(upper, article.title, article.tickers.some((other) => other !== upper)));
+    return mergeNewestFirst([rows], TIMELINE_NEWS_SCAN);
+  } catch (err) {
+    console.warn("[news] timeline news read failed:", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+const getTimelineNewsCached = unstable_cache(
+  (market: "US" | "IN", ticker: string) => getTimelineNewsUncached(market, ticker),
+  ["timeline-news-v1"],
+  { revalidate: 900 },
+);
+
+/** The stock's headlines of the last three weeks, newest first, for its timeline; empty when the read fails. */
+export function getTimelineNews(market: "US" | "IN", ticker: string): Promise<NewsArticle[]> {
+  return getTimelineNewsCached(market, ticker.toUpperCase()).catch(() => []);
+}

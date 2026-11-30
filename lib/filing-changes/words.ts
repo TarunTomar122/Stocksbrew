@@ -210,16 +210,20 @@ export function quietLine(comparison: Comparison, today: string): string | null 
 }
 
 /**
- * The same fact as `quietLine`, short enough for one line under the chips: "Nov 5 10-Q: no changes since.",
- * "Yesterday's 10-Q: no new risks since.". Null when there is nothing to say.
+ * The same fact as `quietLine`, in plain words for one line under the chips (owner, Nov 30, on "Nov 5 10-Q: no changes
+ * since.": "what does that even mean"): "No new risks in the Nov 5 quarterly report.", "No new risks in yesterday's
+ * quarterly report.". Null when there is nothing to say.
  */
 export function quietNote(comparison: Comparison, today: string): string | null {
+  const quiet =
+    comparison.status === "no_changes" ||
+    comparison.status === "none_listed" ||
+    (comparison.status === "changes" && comparison.added.length + (comparison.repeated?.length ?? 0) + comparison.dropped.length === 0);
+  if (!quiet) return null;
   const when = filedWhen(comparison.filing.filed, today).replace(/^on /, "");
-  // "Yesterday's 10-Q", "Monday's 10-Q", "Nov 5 10-Q".
-  const lead = /^[A-Za-z]+$/.test(when) ? `${when.charAt(0).toUpperCase()}${when.slice(1)}'s ${comparison.filing.form}` : `${when} ${comparison.filing.form}`;
-  if (comparison.status === "no_changes") return `${lead}: no changes since.`;
-  if (comparison.status === "none_listed" || (comparison.status === "changes" && comparison.added.length + (comparison.repeated?.length ?? 0) + comparison.dropped.length === 0)) {
-    return `${lead}: no new risks since.`;
-  }
-  return null;
+  const form = comparison.filing.form.toUpperCase();
+  const report = form.startsWith("10-Q") ? "quarterly report" : form.startsWith("10-K") ? "annual report" : `${comparison.filing.form} filing`;
+  // "yesterday's quarterly report", "Monday's quarterly report", "the Nov 5 quarterly report".
+  const which = /^[A-Za-z]+$/.test(when) ? `${when}'s ${report}` : `the ${when} ${report}`;
+  return `No new risks in ${which}.`;
 }

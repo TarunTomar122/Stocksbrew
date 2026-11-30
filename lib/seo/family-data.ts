@@ -72,11 +72,20 @@ export const getCoverage = perRequest(async (): Promise<Coverage> => {
  * needs for its index rule and its "compare with" links, cached under its own
  * small key so the page does not read the whole snapshot.
  */
+/** What a rival's compare card shows (components/seo/stock-family-links.tsx): a few figures, not the whole row. */
+export type FamilyFigures = Pick<ScreenerRow, "symbol" | "name" | "day_pct" | "ret_1y" | "pe" | "market_cap">;
+
 export type StockFamily = {
   row: ScreenerRow | null;
   pairs: StockPair[];
   names: Record<string, string>;
+  /** The rivals' figures, by symbol, for the compare cards. */
+  figures?: Record<string, FamilyFigures>;
 };
+
+function figuresOf(row: ScreenerRow): FamilyFigures {
+  return { symbol: row.symbol, name: row.name, day_pct: row.day_pct, ret_1y: row.ret_1y, pe: row.pe, market_cap: row.market_cap };
+}
 
 const FAMILY_PAIRS = 3;
 
@@ -88,16 +97,18 @@ async function readStockFamily(symbol: string): Promise<StockFamily> {
   if (!row) return { row: null, pairs: [], names: {} };
   const pairs = pairsFor(stockPairs(coverage), symbol).slice(0, FAMILY_PAIRS);
   const names: Record<string, string> = {};
+  const figures: Record<string, FamilyFigures> = {};
   for (const pair of pairs) {
     const other = pair.a === symbol ? pair.b : pair.a;
-    const name = coverage.bySymbol.get(other)?.name;
-    if (name) names[other] = name;
+    const rival = coverage.bySymbol.get(other);
+    if (rival?.name) names[other] = rival.name;
+    if (rival) figures[other] = figuresOf(rival);
   }
-  return { row, pairs, names };
+  return { row, pairs, names, figures };
 }
 
 // As fresh as the snapshot's own meta entry (lib/screener.ts).
-const getStockFamilyCached = unstable_cache(readStockFamily, ["stock-family-v1"], { revalidate: 300 });
+const getStockFamilyCached = unstable_cache(readStockFamily, ["stock-family-v2"], { revalidate: 300 });
 
 /** Throws when the coverage cannot be read, like getCoverage. Deduped per request. */
 export const getStockFamily = perRequest(async (symbol: string): Promise<StockFamily> => {
@@ -345,4 +356,27 @@ export async function getInsiderCounts(today: string = todayET(), onError?: (err
     onError?.(error);
     return [] as InsiderCount[];
   });
+}
+
+/**
+ * The middle price / earnings of the stocks we cover in a sector (positive and under 200x, at least five of them), so
+ * a stock page can say whether its P/E is cheap or dear for its sector (owner, Nov 30). Null when unknown.
+ */
+async function readSectorMedianPe(sector: string): Promise<number | null> {
+  const want = sectorSlug(sector);
+  if (!want) return null;
+  const coverage = await getCoverage();
+  const values = coverage.rows
+    .filter((row) => row.sector && sectorSlug(row.sector) === want && typeof row.pe === "number" && row.pe > 0 && row.pe < 200)
+    .map((row) => row.pe as number)
+    .sort((a, b) => a - b);
+  if (values.length < 5) return null;
+  const mid = Math.floor(values.length / 2);
+  return values.length % 2 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2;
+}
+
+const getSectorMedianPeCached = unstable_cache(readSectorMedianPe, ["sector-median-pe-v1"], { revalidate: 3600 });
+
+export function getSectorMedianPe(sector: string | null | undefined): Promise<number | null> {
+  return sector ? getSectorMedianPeCached(sector).catch(() => null) : Promise.resolve(null);
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ExampleUpsell } from "@/components/oa/example-upsell";
 import * as React from "react";
 
 import { Sparkline } from "@/components/markets/widgets";
@@ -1110,6 +1111,13 @@ export function BriefingFace(props: BriefingFaceProps) {
       ) : null}
 
       {personal && locked && movedBeside ? <div className={`min-w-0 ${SPAN.all}`}>{locked}</div> : null}
+
+      {/* The example ends on what it does for the reader's own stocks (owner, Nov 30: "no upselling"). */}
+      {example ? (
+        <div className={`min-w-0 ${SPAN.all}`}>
+          <ExampleUpsell surface="briefing_example" what="this briefing" />
+        </div>
+      ) : null}
     </div>
   );
 }

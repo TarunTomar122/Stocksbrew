@@ -2,8 +2,8 @@ import { absoluteDay, etToday } from "@/lib/day-words";
 import { topicOptions } from "@/lib/filing-changes/lines";
 import { getFilingChangesView } from "@/lib/filing-changes/server";
 import type { FilingChangesView } from "@/lib/filing-changes/store";
-import { topicChips, topicOf, type TopicChip, type TopicIcon, type TopicOptions } from "@/lib/filing-changes/topics";
-import { changesTitle, filingWords, quietNote, quote } from "@/lib/filing-changes/words";
+import { topicChips, type TopicChip, type TopicIcon } from "@/lib/filing-changes/topics";
+import { changesTitle, filingWords, quietNote } from "@/lib/filing-changes/words";
 
 import { NUM, Panel } from "./primitives";
 
@@ -13,67 +13,10 @@ import { NUM, Panel } from "./primitives";
  * words with its icon (lib/filing-changes/topics.ts, plain rules), new ones in the plain tone and dropped ones dimmed
  * and struck. Serious topics (a material weakness, going concern, delisting, a restatement, a government
  * investigation) lead in the warning tone. A chip opens the filing and carries the heading as filed in its title.
- * Under the chips, the material changes are said directly as short lines (owner rule 2: no toggle hiding the useful
- * sentence): the new risks, serious first, each cut to a whole clause; only the long tail (more of them, the dropped
- * ones, rewordings) waits behind one quiet "Read N more" toggle. No section when there is no readable comparison with
+ * Dropped risks show as chips only when serious; every heading as filed waits behind one quiet "Read N more" toggle
+ * (owner, Nov 30: the filing's own sentences under the chips read as noise). No section when there is no readable comparison with
  * a change. Server only; it loads its own data, so it can sit in a Suspense boundary of its own.
  */
-
-/** How many changes are said directly under the chips; the rest wait behind the toggle. */
-const DIRECT_LINES = 3;
-
-type DirectLine = { heading: string; text: string; icon: TopicIcon; serious: boolean };
-
-/**
- * The changes said directly: the new risks (and those still new since the 10-K), serious ones first, as short lines
- * (a whole clause within the card budget, lib/filing-changes/words.ts quote). Only new risks: a dropped one is history,
- * its chip says enough, and its words wait in the toggle. A heading with no clause short enough stays there too, whole.
- */
-export function directLines(input: { added: readonly string[]; repeated: readonly string[] }, options: TopicOptions): DirectLine[] {
-  return [...input.added, ...input.repeated]
-    .map((heading, index) => {
-      const topic = topicOf(heading, options);
-      const said = quote(heading);
-      return said.fits ? { heading, text: said.text, icon: topic.icon, serious: topic.serious, index } : null;
-    })
-    .filter((line): line is DirectLine & { index: number } => line !== null)
-    .sort((a, b) => Number(b.serious) - Number(a.serious) || a.index - b.index)
-    .slice(0, DIRECT_LINES)
-    .map(({ index: _index, ...line }) => line);
-}
-
-function DirectList({ lines, href }: { lines: DirectLine[]; href: string }) {
-  if (lines.length === 0) return null;
-  // Short lines side by side when the card is wide enough (owner, Nov 30), one per column; stacked on a phone.
-  const columns =
-    lines.length >= 3
-      ? "[@container(min-width:44rem)]:grid-cols-3"
-      : lines.length === 2
-        ? "[@container(min-width:30rem)]:grid-cols-2"
-        : "";
-  return (
-    <div className="border-t border-oa-border pt-3 [container-type:inline-size]">
-      <ul aria-label="New risks in its words" className={`grid grid-cols-1 gap-x-6 gap-y-1.5 ${columns}`}>
-        {lines.map((line) => (
-          <li key={line.heading} className="flex min-w-0 items-start gap-2">
-            <span className={`mt-[3px] ${line.serious ? "text-signal-bearish" : "text-oa-muted-fg"}`}>
-              <Icon name={line.icon} />
-            </span>
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={line.heading}
-              className={`min-w-0 text-pretty rounded text-[14px] leading-5 text-oa-fg hover:underline ${FOCUS}`}
-            >
-              {line.text}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 export async function FilingChanges({ ticker }: { ticker: string }) {
   let view: FilingChangesView | null = null;
@@ -168,9 +111,9 @@ function Chip({ chip, href, dropped }: { chip: TopicChip; href: string | null; d
 function ChipGroup({ label, chips, href, dropped }: { label: string; chips: TopicChip[]; href: string | null; dropped?: boolean }) {
   if (chips.length === 0) return null;
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
-      <h4 className="oa-caption shrink-0 pt-2 sm:w-[5.5rem]">{label}</h4>
-      <ul aria-label={label} className="flex min-w-0 flex-wrap gap-2">
+    <div className="flex items-start gap-3">
+      <h4 className="oa-caption w-[4.25rem] shrink-0 pt-2">{label}</h4>
+      <ul aria-label={label} className="flex min-w-0 flex-1 flex-wrap gap-2">
         {chips.map((chip) => (
           <li key={chip.label} className="min-w-0">
             <Chip chip={chip} href={href} dropped={dropped} />
@@ -225,12 +168,14 @@ export function FilingChangesPanel({ view, today }: { view: FilingChangesView; t
   const onlyReworded = shown.added.length + repeated.length + shown.dropped.length === 0;
   const added = topicChips(shown.added, options);
   const still = topicChips(repeated, options);
-  const dropped = topicChips(shown.dropped, options);
+  // Dropped risks as chips only when serious (a material weakness fixed, a going-concern doubt lifted): the rest are
+  // history, counted in the header line and listed in the toggle (owner, Nov 30: "only show whats important").
+  const dropped = topicChips(shown.dropped, options).filter((chip) => chip.serious);
   const reworded = onlyReworded ? topicChips(shown.reworded.map((pair) => pair.to), options) : [];
   const quietText = quiet ? quietNote(quiet, today) : null;
-  const direct = directLines({ added: shown.added, repeated }, options);
-  const said = new Set(direct.map((line) => line.heading));
-  const rest = (headings: readonly string[]) => headings.filter((heading) => !said.has(heading)).map((text) => ({ text }));
+  // No filing sentences under the chips (owner, Nov 30, on "Our supply base is constrained.": "what does that even
+  // mean"): the chips say the topics, each chip's hover has the heading as filed, and every heading is in the toggle.
+  const rest = (headings: readonly string[]) => headings.map((text) => ({ text }));
   const counts = [
     shown.added.length ? { icon: "plus" as const, figure: `+${shown.added.length}`, words: "new" } : null,
     repeated.length ? { icon: "plus" as const, figure: String(repeated.length), words: "from an earlier 10-Q" } : null,
@@ -269,14 +214,16 @@ export function FilingChangesPanel({ view, today }: { view: FilingChangesView; t
           ))}
         </p>
       </div>
+      {/* Only when it has chips or a note: dropped risks that are not serious leave nothing here (they are in the toggle). */}
+      {added.length + still.length + dropped.length + reworded.length > 0 || quietText ? (
       <div className="flex flex-col gap-3 px-3.5 py-3 sm:px-4">
         <ChipGroup label="New" chips={added} href={filing.url} />
         <ChipGroup label="Still new" chips={still} href={filing.url} />
         <ChipGroup label="Dropped" chips={dropped} href={base?.url ?? null} dropped />
         <ChipGroup label="Reworded" chips={reworded} href={filing.url} />
-        <DirectList lines={direct} href={filing.url} />
         {quietText ? <p className="text-[13px] leading-4 text-oa-muted-fg">{quietText}</p> : null}
       </div>
+      ) : null}
       <ReadThem
         groups={[
           { label: "New", lines: rest(shown.added) },

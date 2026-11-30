@@ -71,6 +71,7 @@ const PLAIN_NAMES: Partial<Record<FeatureId, string>> = {
   portfolio_analysis_deep: "Inside your funds, what drives the swings, past crashes and what made the money",
   practice_account: "A practice account with $100,000 of pretend money",
   stock_report: "Stock pages: our view, the numbers, earnings, who owns it and the news",
+  ownership_detail: "Who owns each stock in detail: every insider, fund and Congress trade",
   wire: "News, the calendar, company filings and every market",
   filing_changes: "The risks each company added or dropped in its latest annual or quarterly filing",
   pre_earnings_read: "A note before each earnings report on what the company needs to show",
@@ -212,27 +213,13 @@ export default async function PricingPage({ searchParams }: Props) {
           },
         ];
 
+  // Three short lines a plan (owner, Nov 30: "make this dead simple"); every limit is in the full comparison below.
   const freePoints = [
-    `Our call on ${CALL_COVERAGE}`,
-    `A daily briefing and morning email on your ${FREE_COVERED_WORD} stocks`,
-    `${limitFor("ask", "free")} questions a day about any stock`,
-    limitFor("agents", "free") === 1
-      ? "An agent: a price or date to watch, an idea basket or a thesis"
-      : `${limitFor("agents", "free")} agents: a price or date to watch, an idea basket or a thesis`,
-    "A practice account with $100,000 of pretend money",
-    // Free to read for everyone (lib/entitlements.ts filing_changes).
-    "The risks each company added or dropped in its latest filing",
+    `Buy and sell zones on ${FREE_COVERED_WORD} stocks`,
+    "A daily briefing on them",
+    `${limitFor("ask", "free")} questions a day`,
   ];
-  const proPoints = [
-    "Everything in Free",
-    "The daily briefing and morning email on every stock you follow",
-    `${limitFor("ask", "pro")} questions a day and up to ${limitFor("agents", "pro")} agents`,
-    "Every reason you save, checked by the agent",
-    "An email when a stock reaches our buy or sell price, reports earnings or gets a new call",
-    // Only true on the tighter line, where these agents are Pro-only.
-    ...(can("agent_events", "free") ? [] : ["Agents that read every new filing and news turn on your stocks"]),
-  ];
-  const differences = DIFFERENCES.filter((id) => FEATURES[id] && describeRule(ruleFor(id, "free")) !== describeRule(ruleFor(id, "pro")));
+  const proPoints = ["Zones and the full report on every stock", "Who is buying and selling", `${limitFor("ask", "pro")} questions a day, ${limitFor("agents", "pro")} agents`];
 
   return (
     <AppPage>
@@ -240,7 +227,7 @@ export default async function PricingPage({ searchParams }: Props) {
 
       <header className="mb-5 px-2 pt-2 sm:mb-6 sm:px-0 sm:pt-4">
         <h1 className="text-balance text-[28px] font-semibold leading-[34px] tracking-[-0.02em] text-oa-fg sm:text-[36px] sm:leading-[44px]">
-          Our calls are free. Pro gets you the full report.
+          Free to start. Pro for every stock.
         </h1>
       </header>
 
@@ -279,51 +266,7 @@ export default async function PricingPage({ searchParams }: Props) {
         proPoints={proPoints}
       />
 
-      <section className="oa-surface mt-3 overflow-hidden border border-oa-border bg-oa-card" aria-labelledby="pro-adds">
-        <div className="border-b border-oa-border px-4 py-3 sm:px-5">
-          <h2 id="pro-adds" className="text-[16px] font-semibold leading-6 text-oa-fg">
-            What changes with Pro
-          </h2>
-          <p className="text-[13.5px] leading-5 text-oa-muted-fg">Everything else is the same on both plans.</p>
-        </div>
-        <table className="w-full table-fixed border-collapse">
-          <colgroup>
-            <col />
-            <col className="w-[6.5rem] sm:w-[12rem] lg:w-[15rem]" />
-            <col className="w-[7rem] bg-[color-mix(in_srgb,var(--oa-primary)_4%,transparent)] sm:w-[12rem] lg:w-[15rem]" />
-          </colgroup>
-          <thead>
-            <tr className="border-b border-oa-border bg-oa-bg text-left">
-              <th scope="col" className="px-3 py-2 text-[12.5px] font-medium text-oa-muted-fg sm:px-5">
-                <span className="sr-only">Feature</span>
-              </th>
-              <th scope="col" className="px-3 py-2 text-[13px] font-semibold text-oa-fg sm:px-5">Free</th>
-              <th scope="col" className="px-3 py-2 text-[13px] font-semibold text-oa-fg sm:px-5">Pro</th>
-            </tr>
-          </thead>
-          <tbody>
-            {differences.map((id) => (
-              <tr key={id} className="border-b border-oa-border last:border-b-0">
-                <th scope="row" className="px-3 py-3 text-left align-top text-[14px] font-normal leading-5 text-oa-fg sm:px-5 sm:text-[15px] sm:leading-[22px]">
-                  {DIFF_NAMES[id] ?? nameOf(id)}
-                </th>
-                <td className="px-3 py-3 align-top sm:px-5">
-                  <Cell id={id} rule={ruleFor(id, "free")} />
-                </td>
-                <td className="px-3 py-3 align-top sm:px-5">
-                  <Cell id={id} rule={ruleFor(id, "pro")} strong />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {/* One plain line on how agents count (lib/basket-agent/data.ts runningAgents) and the free alerts (price_alerts). */}
-        <p className="border-t border-oa-border px-4 py-3 text-pretty text-[13.5px] leading-5 text-oa-muted-fg sm:px-5">
-          Idea baskets and theses count as agents too. Free also keeps {countWord(limitFor("price_alerts", "free"))} price alerts.
-        </p>
-      </section>
-
-      <ShowMore always label="Compare every feature, both plans" less="Hide the full comparison" className="mt-0">
+      <ShowMore always label="Compare every feature" less="Hide the comparison" className="mt-3">
         <section className="oa-surface overflow-hidden border border-oa-border bg-oa-card">
           <table className="w-full table-fixed border-collapse">
             <colgroup>

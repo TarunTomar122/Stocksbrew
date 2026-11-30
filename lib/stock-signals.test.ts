@@ -424,7 +424,7 @@ describe("the tally", () => {
   it("keeps the counts as observations and never sets them against the call", () => {
     // Related measures (both averages) are not independent votes, so the tally carries no verdict on the call.
     const tally = buildStockSignals(empty({ price: 70, sma50: 100, sma200: 100, high52: 100 })).tally!;
-    expect(Object.keys(tally).sort()).toEqual(["good", "topGood", "topWatch", "watch"]);
+    expect(Object.keys(tally).sort()).toEqual(["good", "goodNames", "topGood", "topWatch", "watch", "watchNames"]);
     expect(tally.watch).toBe(3);
   });
 

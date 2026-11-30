@@ -49,33 +49,53 @@ export function SignalFigure({
   );
 }
 
+/** How many reasons a line names before "+N more". */
+const NAMES_SHOWN = 3;
+
+/** A signal's name inside a list: "Revenue growth" → "revenue growth", "High P/E" → "high P/E". */
+function listName(name: string): string {
+  return /^[A-Z][a-z]/.test(name) ? `${name.charAt(0).toLowerCase()}${name.slice(1)}` : name;
+}
+
+function ReasonLine({ label, names, color }: { label: string; names: string[]; color: string }) {
+  if (!names.length) return null;
+  const shown = names.slice(0, NAMES_SHOWN);
+  const more = names.length - shown.length;
+  return (
+    <p className="text-pretty text-[13.5px] leading-5 text-oa-fg">
+      <span className="font-semibold" style={{ color }}>{`${label}: `}</span>
+      {shown.map(listName).join(", ")}
+      {more > 0 ? <span className="text-oa-muted-fg">{` +${more} more`}</span> : null}
+    </p>
+  );
+}
+
 /**
- * The tally by the call: "8 good · Revenue growth", "3 to watch · High P/E", one chip each. Counts as observations
- * only: related measures (the 50- and 200-day averages) are not independent votes, so the strip never sets them
- * against the call, which is our own (council, Nov 12). Not a read block (owner rule 7): one row of chips, no sentence.
+ * The signals across the report, read at a glance (owner, Nov 30, option B): one segment per signal in a short bar,
+ * good in green and watch in red, with "8 of 11 good" beside it, then the reasons in two plain lines, "Good:" and
+ * "Watch:", three names each before "+N more". Counts are observations, not a vote on the call (council, Nov 12).
  */
 export function SignalStrip({ tally }: { tally: NonNullable<StockSignals["tally"]> }) {
-  const chip = "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border border-oa-border bg-oa-card px-2.5 text-[13px] leading-5 text-oa-fg";
+  const total = tally.good + tally.watch;
+  if (!total) return null;
+  const goodNames = tally.goodNames ?? (tally.topGood ? [tally.topGood.name] : []);
+  const watchNames = tally.watchNames ?? (tally.topWatch ? [tally.topWatch.name] : []);
   return (
-    <ul role="list" aria-label="Signals across the report" className="flex flex-wrap items-center gap-1.5">
-      {tally.good ? (
-        <li className={chip}>
-          <ToneGlyph tone="up" decorative className="size-2" />
-          <span className="oa-mono font-semibold" style={{ color: VERDICT_COLOR.good }}>
-            {tally.good} good
-          </span>
-          {tally.topGood ? <span className="text-oa-muted-fg">· {tally.topGood.name}</span> : null}
-        </li>
-      ) : null}
-      {tally.watch ? (
-        <li className={chip}>
-          <ToneGlyph tone="down" decorative className="size-2" />
-          <span className="oa-mono font-semibold" style={{ color: VERDICT_COLOR.watch }}>
-            {tally.watch} to watch
-          </span>
-          {tally.topWatch ? <span className="text-oa-muted-fg">· {tally.topWatch.name}</span> : null}
-        </li>
-      ) : null}
-    </ul>
+    <div aria-label="Signals across the report" className="flex flex-col gap-1">
+      <div className="flex items-center gap-2.5">
+        <span aria-hidden="true" className="flex gap-[3px]">
+          {Array.from({ length: total }).map((_, index) => (
+            <span
+              key={index}
+              className="h-2 w-2.5 rounded-[2px]"
+              style={{ background: index < tally.good ? VERDICT_COLOR.good : VERDICT_COLOR.watch, opacity: index < tally.good ? 1 : 0.85 }}
+            />
+          ))}
+        </span>
+        <span className="oa-mono text-[13.5px] font-semibold leading-5 text-oa-fg">{`${tally.good} of ${total} good`}</span>
+      </div>
+      <ReasonLine label="Good" names={goodNames} color={VERDICT_COLOR.good} />
+      <ReasonLine label="Watch" names={watchNames} color={VERDICT_COLOR.watch} />
+    </div>
   );
 }

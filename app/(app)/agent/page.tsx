@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ExampleUpsell } from "@/components/oa/example-upsell";
 import { Suspense } from "react";
 
 import { FirstLookOffer, FirstLookSlot } from "@/components/first-look/panel";
@@ -86,6 +87,11 @@ function Layout({ thread, record, signedIn, lead = null, prices = {} }: { thread
       {noteOnly ? <ThreadView thread={thread} /> : null}
       <ActivityRecord days={record} today={thread.today} prices={prices} empty={noteOnly ? null : "Nothing to report yet. I'll add a line here after my next check."} />
       <ThreadComposer signedIn={signedIn} example={thread.example} suggestions={threadSuggestions(thread)} />
+      {thread.example && !signedIn ? (
+        <div className="mt-6">
+          <ExampleUpsell surface="agent_example" what="an agent like this" />
+        </div>
+      ) : null}
     </div>
   );
 }

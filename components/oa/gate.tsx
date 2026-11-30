@@ -284,3 +284,205 @@ export function CoverButton({ instrumentId, ticker, className = "" }: { instrume
     </span>
   );
 }
+
+/**
+ * The one small notice by a stock's chart when its buy and sell zones are hidden (owner, Nov 30: "just do a small
+ * notice somewhere around chart"), in place of the big lock card. Signed out it signs in and then follows and covers
+ * the stock, so the zones are there after the reload (research, Nov 30: the old "Read the full report" landed on a
+ * second lock). On Free it covers the stock with a free slot, or, with none left, offers Pro. The server still decides
+ * (POST /api/track, /api/coverage); a refusal is said in one line.
+ */
+export function ZonesNotice({
+  plan,
+  ticker,
+  instrumentId,
+  tracked,
+  slotsLeft,
+}: {
+  plan: Plan;
+  ticker: string;
+  instrumentId: string;
+  tracked: boolean;
+  slotsLeft: number;
+}) {
+  const { user } = useUser();
+  const { openCheckout, busy: checkingOut } = useProCheckout("paywall");
+  const [busy, setBusy] = React.useState(false);
+  const [message, setMessage] = React.useState<string | null>(null);
+  const full = plan === "free" && slotsLeft <= 0;
+
+  React.useEffect(() => {
+    trackPaywallShown({ surface: "entitlement", feature: "stock_zones", ticker, signedIn: plan !== "anon", step: full ? "upgrade" : "sign_in" });
+  }, [plan, ticker, full]);
+
+  async function unlock() {
+    trackPaywallUnlockClicked({ surface: "entitlement", feature: "stock_zones", ticker, signedIn: Boolean(user), step: full ? "upgrade" : "sign_in" });
+    if (full) {
+      await openCheckout({ feature: "stock_zones" });
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (!user) await signInWithGoogle({ surface: "paywall" });
+      const post = (url: string, body: object) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!tracked) await post("/api/track", { instrument_id: instrumentId, position_type: "watchlist" }).catch(() => null);
+      const res = await post("/api/coverage", { instrument_id: instrumentId, covered: true });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+        if (data.error === "over_limit" || data.error === "swap_used") trackLimitHit({ feature: "covered_stocks", plan: "free", code: data.error });
+        // Signed in but not covered (all free slots in use): reload so the notice offers Pro; otherwise say why.
+        if (!user) {
+          window.location.reload();
+          return;
+        }
+        setMessage(data.message || `Could not open ${ticker}'s zones. Try again.`);
+        return;
+      }
+      window.location.reload();
+    } catch {
+      // The sign-in sheet reports its own errors.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const label = full ? "Go Pro to unlock zones" : plan === "anon" ? "Sign in to unlock zones" : "Unlock buy and sell zones";
+  return (
+    <span className="inline-flex min-w-0 flex-col">
+      <button
+        type="button"
+        onClick={unlock}
+        disabled={busy || checkingOut}
+        className="inline-flex min-w-0 items-center gap-1.5 rounded text-[12.5px] font-medium leading-5 text-oa-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--oa-ring)_60%,transparent)] disabled:opacity-60"
+      >
+        <LockGlyph className="size-3.5 shrink-0" />
+        <span className="truncate">{busy || checkingOut ? "Opening…" : label}</span>
+        <span aria-hidden="true">→</span>
+      </button>
+      {message ? (
+        <span role="status" className="text-[12px] leading-4 text-oa-muted-fg">
+          {message}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** What a long report holds, said on its card (lib/research/write.ts: the report's sections). */
+const REPORT_PARTS = ["How it makes money", "Bull and bear case", "Valuation vs rivals", "Risks from its filings", "What to watch next"];
+
+/**
+ * The long research report's card on a stock page (owner, Nov 30: "lock … sign in, then Pro, and mention a few things
+ * u get in the report"): what the report holds as small chips, then one action. Signed out: sign in, then it opens.
+ * Free: it opens (the plan's monthly reports, metered on the report page), with what Pro adds beside it. Pro: it opens.
+ */
+export function ReportUpsell({ plan, ticker, href, freePerMonth, proPerMonth }: { plan: Plan; ticker: string; href: string; freePerMonth: number; proPerMonth: number }) {
+  const { user } = useUser();
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => {
+    if (plan === "anon") trackPaywallShown({ surface: "entitlement", feature: "deep_research", ticker, signedIn: false, step: "sign_in" });
+  }, [plan, ticker]);
+
+  async function signIn() {
+    trackPaywallUnlockClicked({ surface: "entitlement", feature: "deep_research", ticker, signedIn: Boolean(user), step: "sign_in" });
+    setBusy(true);
+    try {
+      if (!user) await signInWithGoogle({ surface: "paywall" });
+      window.location.href = href;
+    } catch {
+      // The sign-in sheet reports its own errors.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const locked = plan === "anon";
+  return (
+    <div className="oa-surface flex flex-col gap-3 border border-oa-border bg-oa-card px-3.5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-[15px] font-semibold leading-5 text-oa-fg">
+          {locked ? <LockGlyph className="size-4 shrink-0 text-oa-primary" /> : null}
+          {`A long, sourced report on ${ticker}`}
+        </p>
+        <ul className="mt-2 flex flex-wrap gap-1.5">
+          {REPORT_PARTS.map((part) => (
+            <li key={part} className="rounded-full border border-oa-border bg-oa-bg px-2.5 py-0.5 text-[12.5px] leading-5 text-oa-muted-fg">
+              {part}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
+        {locked ? (
+          <OaButton size="sm" loading={busy} onClick={signIn} className="max-sm:min-h-11 max-sm:px-4">
+            Sign in to read it
+          </OaButton>
+        ) : (
+          <Link prefetch={false} href={href} data-track="research_entry_clicked" data-track-ticker={ticker} className="inline-flex h-9 items-center rounded-md bg-oa-primary px-3.5 text-[13.5px] font-semibold text-oa-primary-fg hover:opacity-95">
+            Read it
+          </Link>
+        )}
+        <span className="text-[12px] leading-4 text-oa-muted-fg">
+          {plan === "pro" ? `${proPerMonth} a month on Pro` : `${freePerMonth} free a month · Pro gets ${proPerMonth}`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One unlock card for content held back on the server (owner, Nov 30: say one thing: "Sign in" when signed out, "Go
+ * Pro" when not Pro). A title that names what is hidden, a few placeholder rows (fixed shapes, never real data) and the
+ * one button. Pro sees nothing.
+ */
+export function UnlockCard({ plan, title, rows = 2, ticker }: { plan: Plan; title: string; rows?: number; ticker?: string }) {
+  const { user } = useUser();
+  const { openCheckout, busy: checkingOut } = useProCheckout("paywall");
+  const [busy, setBusy] = React.useState(false);
+  const signIn = plan === "anon";
+  React.useEffect(() => {
+    if (plan === "pro") return;
+    trackPaywallShown({ surface: "entitlement", feature: "stock_zones", ticker, signedIn: !signIn, step: signIn ? "sign_in" : "upgrade" });
+  }, [plan, signIn, ticker]);
+  if (plan === "pro") return null;
+
+  async function act() {
+    trackPaywallUnlockClicked({ surface: "entitlement", feature: "stock_zones", ticker, signedIn: Boolean(user), step: signIn ? "sign_in" : "upgrade" });
+    if (!signIn) {
+      await openCheckout({ feature: "stock_zones" });
+      return;
+    }
+    setBusy(true);
+    try {
+      if (!user) await signInWithGoogle({ surface: "paywall" });
+      window.location.reload();
+    } catch {
+      // The sign-in sheet reports its own errors.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="relative overflow-hidden rounded-lg border border-oa-border bg-oa-bg px-3.5 py-3">
+      <div aria-hidden="true" className="flex flex-col gap-2.5 opacity-60">
+        {Array.from({ length: rows }).map((_, index) => (
+          <div key={index} className="flex items-center gap-3">
+            <span className="h-5 w-14 rounded bg-[color-mix(in_srgb,var(--oa-fg)_10%,transparent)]" />
+            <span className="h-3.5 rounded bg-[color-mix(in_srgb,var(--oa-fg)_8%,transparent)]" style={{ width: `${[62, 48, 55][index % 3]}%` }} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="flex items-center gap-2 text-[14px] font-medium leading-5 text-oa-fg">
+          <LockGlyph className="size-4 shrink-0 text-oa-primary" />
+          {title}
+        </p>
+        <OaButton size="sm" loading={busy || checkingOut} onClick={act} className="max-sm:min-h-11 max-sm:px-4">
+          {signIn ? "Sign in" : "Go Pro"}
+        </OaButton>
+      </div>
+    </div>
+  );
+}

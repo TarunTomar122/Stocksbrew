@@ -11,7 +11,7 @@
  */
 
 import { firmIsSubject } from "@/lib/analyst-firms";
-import { newsJunk } from "@/lib/briefing-news";
+import { newsMatters } from "@/lib/briefing-news";
 import { headlineNamesStock, headlineWordTone } from "@/lib/wire-headline-tone";
 import type { EarningsIntelDoc } from "@/lib/earnings-intel";
 import type { NewsArticle } from "@/lib/news";
@@ -33,7 +33,9 @@ export type StockTimelineKind =
   | "congress"
   | "discussion"
   | "dividend"
-  | "call";
+  | "call"
+  /** A 10-K or 10-Q's risk changes (components/stock-report/below.tsx filingItem). */
+  | "filing";
 
 export type StockTimelineItem = {
   id: string;
@@ -51,8 +53,6 @@ export type StockTimelineItem = {
   locked?: boolean;
   /** Internal link for the full story (earnings report, Congress page). */
   href?: string;
-  /** An analyst row's share of buy ratings, percent, this month and the month before: drawn as a bar pair. */
-  buyShare?: { now: number; before: number };
 };
 
 export type StockTimelineUpcoming = {
@@ -401,8 +401,15 @@ export function reportDaysOf(
 function wordTone(title: string, ticker: string, companyName: string | null | undefined): "up" | "down" | "flat" {
   if (!headlineNamesStock(title, ticker, companyName)) return "flat";
   const tone = headlineWordTone(title);
-  return tone === "positive" ? "up" : tone === "negative" ? "down" : "flat";
+  if (tone) return tone === "positive" ? "up" : "down";
+  // Softer words the shared reader leaves alone, on the stock's own feed only: "concerns weighed on", "tapped for a deal".
+  const bad = SOFT_BAD.test(title);
+  const good = SOFT_GOOD.test(title);
+  return bad && !good ? "down" : good && !bad ? "up" : "flat";
 }
+
+const SOFT_BAD = /\b(?:concerns?|worr(?:y|ies|ied)|weigh(?:s|ed)? on|pressure[sd]?|headwinds?|probe[sd]?|lawsuits?|sued|fined|outage|halt(?:s|ed)?|delays?|delayed|cuts? (?:jobs|forecast|outlook|guidance)|warns?|warned|downgrade[sd]?)\b/i;
+const SOFT_GOOD = /\b(?:tapped for|wins?|won|awarded|secures?|secured|lands?|landed|upgrade[sd]?|raises? (?:forecast|outlook|guidance|dividend)|record (?:high|revenue|profit|quarter)|approv(?:al|ed|es)|partnership|expands?|expanded)\b/i;
 
 export function buildStockTimeline(input: StockTimelineInput): {
   items: StockTimelineItem[];
@@ -511,11 +518,15 @@ export function buildStockTimeline(input: StockTimelineInput): {
     remember(cased, article.url, article.published_at, article.title);
     const said = sayingHeadline(cased, article.summary, ticker, input.companyName ?? "");
     // The stale-options test reads the whole headline; only what is shown is cut.
-    // A question, a listicle, a valuation column or a "trending stock" filler says nothing happened to the company
-    // (owner, Nov 30: "no clue what to do with this"): the briefing cards' rule, on the line the row would show (a
-    // bait headline told by its plain summary is judged by that summary).
-    if (!said || staleOptions(said, article.published_at) || newsJunk({ title: said, summary: "" }, { headlineOnly: true })) continue;
+    // Only news that says something happened (owner, Nov 30: "only show whats important"): results, a rating, a deal,
+    // a move. Questions, listicles, "draws investor focus" and quote pages are left out. Judged on the line the row
+    // would show (a bait headline told by its plain summary is judged by that summary).
+    if (!said || staleOptions(said, article.published_at)) continue;
     const shown = rowHeadline(said);
+    // Judged as shown: a headline cut to its first clause ("Oklo slides 7%" of "…; NuScale drops 6%") must still name it.
+    if (!newsMatters(shown, { ticker, name: input.companyName }) || !newsMatters(said, { ticker, name: input.companyName })) continue;
+    // A bank named only as the analyst ("Bloom Energy tumbles despite Morgan Stanley reiterating…") is not its news.
+    if (!firmIsSubject(ticker, said)) continue;
     const tone = article.sentiment_label === "bullish" ? "up" : article.sentiment_label === "bearish" ? "down" : wordTone(shown, ticker, input.companyName);
     items.push({
       id: `news-${article.id || article.url}`,
@@ -544,8 +555,9 @@ export function buildStockTimeline(input: StockTimelineInput): {
     remember(cased, event.article_url, event.timestamp, title);
     const said = sayingHeadline(cased, event.summary, ticker, input.companyName ?? "");
     // The stale-options test reads the whole headline; only what is shown is cut.
-    if (!said || staleOptions(said, event.timestamp) || newsJunk({ title: said, summary: "" }, { headlineOnly: true })) continue;
+    if (!said || staleOptions(said, event.timestamp)) continue;
     const shown = rowHeadline(said);
+    if (!newsMatters(shown, { ticker, name: input.companyName }) || !newsMatters(said, { ticker, name: input.companyName })) continue;
     const label = (event.sentiment_label ?? "").toLowerCase();
     items.push({
       id: `evt-${event.event_id ?? title}`,
@@ -613,22 +625,7 @@ export function buildStockTimeline(input: StockTimelineInput): {
     });
   }
 
-  // Reddit discussion in the latest scan.
-  if (input.reddit?.generatedAt && fin(input.reddit.postCount) && input.reddit.postCount > 0) {
-    const hours = fin(input.reddit.windowHours) && input.reddit.windowHours > 0 ? input.reddit.windowHours : null;
-    const mood = (input.reddit.sentiment ?? "").toLowerCase();
-    items.push({
-      id: "reddit",
-      kind: "discussion",
-      at: input.reddit.generatedAt,
-      precision: "time",
-      title: `${input.reddit.postCount} Reddit ${input.reddit.postCount === 1 ? "post" : "posts"} about ${ticker}${hours ? ` in ${hours} hours` : " in the latest scan"}`,
-      detail: mood === "bullish" || mood === "bearish" ? `The tone of those posts leans ${mood}.` : undefined,
-      source: "Reddit scan",
-      tone: mood === "bullish" ? "up" : mood === "bearish" ? "down" : "flat",
-      href: "/reddit-buzz",
-    });
-  }
+  // No Reddit post counts: a count of posts is not something that happened to the company (owner, Nov 30).
 
   // Dividends that went ex in the last six months.
   for (const row of input.facts?.dividends?.history ?? []) {
@@ -650,6 +647,8 @@ export function buildStockTimeline(input: StockTimelineInput): {
   // Analyst rating shifts over the last four months.
   for (const change of analystTrendChanges(input.facts?.analyst_trend?.recommendation_trend)) {
     if (now.getTime() - new Date(`${change.at}T00:00:00Z`).getTime() > 124 * DAY_MS) continue;
+    // A shuffle that leaves the share of buy ratings where it was (33% buy both months) changed nothing worth a row.
+    if (change.buyShare && Math.abs(change.buyShare.now - change.buyShare.before) < 5) continue;
     items.push({
       id: `analyst-${change.at}`,
       kind: "analyst",
@@ -659,7 +658,6 @@ export function buildStockTimeline(input: StockTimelineInput): {
       detail: change.detail,
       source: "Nasdaq analyst research",
       tone: change.tone,
-      buyShare: change.buyShare,
     });
   }
 

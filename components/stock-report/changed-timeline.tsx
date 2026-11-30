@@ -1,104 +1,107 @@
 "use client";
 
 import * as React from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef } from "react";
 
 import { FADE_BOTTOM, useMoreBelow } from "@/components/follow/use-more-below";
+
+import { AppLink } from "@/components/oa/app-link";
 import type { StockTimelineItem } from "@/lib/stock-timeline";
 
-import { Missing } from "./primitives";
-import { TimelineRow, timelineDate } from "./timeline-row";
+import { shortFact } from "./format";
+import { Missing, Tag, TONE_COLOR, ToneGlyph } from "./primitives";
+import { dayWord, KIND_WORD, type TimelineWeek } from "./timeline-weeks";
 
-const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
-
-/** Rows the server draws: about what the box shows before it scrolls. */
-const FIRST = 8;
-/** The most entries the list ever holds: the latest 15 (owner, Nov 12: "show only the latest 15 entries"). */
-const LATEST = 15;
+function EventCard({ item }: { item: StockTimelineItem }) {
+  const tone = item.tone && item.tone !== "flat" ? item.tone : undefined;
+  const href = item.href ?? item.sourceUrl ?? null;
+  const kind = KIND_WORD[item.kind];
+  const cover = "absolute inset-0 z-[1] rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-oa-border";
+  const label = item.kind === "news" && item.source ? `${item.title} (${item.source})` : item.title;
+  // A long line is said by its main clause when it has a whole one (the Zacks summary's "…, reflecting growing
+  // optimism…" goes); otherwise it stays whole. Never cut mid-sentence.
+  const said = item.title.split(/\s+/).length > 15 ? shortFact(item.title) || item.title : item.title;
+  return (
+    <li
+      className={`relative rounded-lg border px-2.5 py-2 ${tone ? "" : "border-oa-border bg-oa-bg"} ${href ? "transition-colors hover:brightness-[0.97]" : ""}`}
+      // Good and bad read at a glance (owner, Nov 30: "doesn't get info if positive or negative"): a faint tint of the tone.
+      style={
+        tone
+          ? {
+              borderColor: `color-mix(in srgb, ${TONE_COLOR[tone]} 35%, var(--oa-border))`,
+              background: `color-mix(in srgb, ${TONE_COLOR[tone]} 6%, var(--oa-bg))`,
+            }
+          : undefined
+      }
+    >
+      {href ? (
+        item.href ? (
+          <AppLink href={item.href} aria-label={label} className={cover} />
+        ) : (
+          <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} title={item.source ? `From ${item.source}` : undefined} className={cover} />
+        )
+      ) : null}
+      <p className="oa-mono text-[11px] leading-4 text-oa-muted-fg">
+        {dayWord(item)}
+        {kind ? <span style={item.kind === "call" ? { color: "var(--oa-primary)" } : undefined}>{` · ${kind}`}</span> : null}
+      </p>
+      <p className="mt-0.5 text-pretty text-[13.5px] font-medium leading-5 text-oa-fg">
+        {/* Every row says which way it reads (owner, Nov 30): ▲ good, ▼ bad, a grey dot for neither. */}
+        {tone ? (
+          <ToneGlyph tone={tone} className="mr-1 -translate-y-px align-middle" />
+        ) : (
+          <span aria-label="Neutral" className="mr-1.5 inline-block size-1.5 -translate-y-0.5 rounded-full bg-oa-muted-fg/60 align-middle" />
+        )}
+        {said}
+        {item.locked ? (
+          <span className="ml-1.5 inline-flex -translate-y-px align-middle">
+            <Tag tone="primary">Pro</Tag>
+          </span>
+        ) : null}
+      </p>
+    </li>
+  );
+}
 
 /**
- * The "What changed" list: every entry the server sends (below.tsx caps it),
- * in a box about eight rows tall that scrolls inside, with no fold. The first
- * rows are in the page's HTML; the rest are drawn in the browser once the
- * page is idle, so the page does not send forty rows of markup up front.
- * Drawn from the items as data, so the rows' markup is in the page once.
+ * "What changed" as a vertical weekly timeline beside the read and the risk changes (owner, Nov 30: "timeline could be
+ * vertical and share the row … fixed with vertical scroll", "hate text cutting off"): this week on top, one line down
+ * the left with a dot per week, each week's few most important events as cards in full (our call, the report and the
+ * move before the news), newest first, with the rest counted. On a wide screen it stops at a fixed height and scrolls inside, the
+ * bottom edge fading while more sits below; on a phone it runs with the page.
  */
-export function ChangedTimeline({ items: all, nowIso, ticker }: { items: StockTimelineItem[]; nowIso: string; ticker: string }) {
-  const items = all.slice(0, LATEST);
-  const [drawn, setDrawn] = useState(items.length <= FIRST);
-  useEffect(() => {
-    if (drawn) return;
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(() => setDrawn(true), { timeout: 2000 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(() => setDrawn(true), 800);
-    return () => window.clearTimeout(id);
-  }, [drawn]);
+export function ChangedTimeline({ weeks, ticker }: { weeks: TimelineWeek[]; ticker: string }) {
   const list = useRef<HTMLOListElement>(null);
-  const shown = drawn ? items : items.slice(0, FIRST);
-  // The box ends on a whole row, never through one (owner rule 5): its height comes down from the CSS cap to the
-  // bottom of the last row that fits under it. Headlines wrap to different heights, so the rows are measured.
-  useIsoLayoutEffect(() => {
-    const node = list.current;
-    if (!node) return;
-    const fit = () => {
-      node.style.maxHeight = "";
-      const cap = Number.parseFloat(window.getComputedStyle(node).maxHeight);
-      if (!Number.isFinite(cap) || node.scrollHeight <= cap) return;
-      let bottom = 0;
-      for (const row of Array.from(node.children) as HTMLElement[]) {
-        const end = row.offsetTop + row.offsetHeight;
-        if (end > cap + 0.5) break;
-        bottom = end;
-      }
-      if (bottom > 0) node.style.maxHeight = `${bottom}px`;
-    };
-    fit();
-    // A width change, or a late web font rewrapping a headline, measures again.
-    const observer = new ResizeObserver(fit);
-    if (node.firstElementChild) observer.observe(node.firstElementChild);
-    // Only a change of width: a phone's toolbar hiding fires resize too, and refitting then would nudge the scroll.
-    let width = window.innerWidth;
-    const onResize = () => {
-      if (window.innerWidth === width) return;
-      width = window.innerWidth;
-      fit();
-    };
-    window.addEventListener("resize", onResize);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", onResize);
-    };
-  }, [shown.length]);
-  // The bottom edge fades while more rows sit below: the inner scroll has no bar to say so (owner rule 5).
-  const more = useMoreBelow(list, shown.length);
-  if (!items.length) return <Missing>Nothing new on {ticker} yet.</Missing>;
+  // The bottom edge fades while more weeks sit below: the inner scroll has no bar to say so.
+  const more = useMoreBelow(list, weeks.length);
+  if (!weeks.length) return <Missing>Nothing new on {ticker} yet.</Missing>;
   return (
     <ol
       ref={list}
-      aria-label={`What changed on ${ticker}, newest first`}
-      // Draw the rest the moment someone scrolls the box, in case the browser never goes idle.
-      onScroll={drawn ? undefined : () => setDrawn(true)}
-      tabIndex={0}
-      className="scrollbar-hide relative max-h-[34rem] overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-oa-border sm:max-h-[19.5rem]"
       style={more ? FADE_BOTTOM : undefined}
+      aria-label={`What changed on ${ticker}, week by week, newest first`}
+      tabIndex={0}
+      className="overflow-y-auto px-3.5 py-3 lg:max-h-[28rem] outline-none [scrollbar-width:thin] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-oa-border sm:px-4"
     >
-      {/* The day once, as a heading over its rows, never "Today" at the end of every row (owner rule 1). */}
-      {shown.map((item, index) => {
-        const day = timelineDate(item, nowIso);
-        const heading = index === 0 || timelineDate(shown[index - 1]!, nowIso) !== day;
-        return (
-          <React.Fragment key={item.id}>
-            {heading ? (
-              <li className="border-b border-oa-border bg-oa-bg px-3.5 py-1 text-[12.5px] font-medium leading-5 text-oa-muted-fg sm:px-4">
-                {day}
-              </li>
-            ) : null}
-            <TimelineRow item={item} nowIso={nowIso} dayed />
-          </React.Fragment>
-        );
-      })}
+      {weeks.map((week, index) => (
+        <li key={week.monday} className="relative pb-4 pl-6 last:pb-0">
+          {/* The line down the weeks, with a dot where each week starts; the newest is filled. */}
+          {index < weeks.length - 1 ? <span aria-hidden="true" className="absolute bottom-0 left-[5px] top-3 w-px bg-oa-border" /> : null}
+          <span
+            aria-hidden="true"
+            className={`absolute left-0 top-1 size-3 rounded-full border-2 ${index === 0 ? "border-oa-primary bg-oa-primary" : "border-oa-border bg-oa-card"}`}
+          />
+          <h4 className="text-[12.5px] font-medium leading-5 text-oa-fg">
+            {week.label}
+            {week.more > 0 ? <span className="font-normal text-oa-muted-fg">{` · ${week.more} more`}</span> : null}
+          </h4>
+          <ul className="mt-1.5 flex flex-col gap-2">
+            {week.items.map((item) => (
+              <EventCard key={item.id} item={item} />
+            ))}
+          </ul>
+        </li>
+      ))}
     </ol>
   );
 }

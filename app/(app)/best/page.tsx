@@ -9,7 +9,7 @@ import { BEST_LISTS, LIST_GROUPS, bestListHref, monthYear, type ListGroup } from
 import { getAllBestLists } from "@/lib/best-stocks-data";
 import { ogImage } from "@/lib/og/url";
 import Link from "next/link";
-import { AppLink } from "@/components/oa/app-link";
+import { ListGrid, type ListCard } from "@/components/best-stocks/list-grid";
 
 /**
  * The hub of the "best stocks for X" lists (/best): every list by group with its rule, how many stocks meet it today
@@ -40,6 +40,45 @@ const hubOrder = (group: ListGroup) => {
   return at === -1 ? HUB_ORDER.length : at;
 };
 
+/** Each list's name on its card, three words or so (owner, Nov 30: "too much text"); the full heading is on its page. */
+const SHORT_TITLE: Record<string, string> = {
+  "dividend-stocks": "Best dividends",
+  "dividend-stocks-under-50": "Dividends under $50",
+  "high-dividend-yield-stocks": "High yield",
+  "dividend-growth-stocks": "Growing dividends",
+  "dividend-raised-25-years": "25 years of raises",
+  "undervalued-stocks": "Cheap for growth",
+  "undervalued-tech-stocks": "Cheap tech",
+  "low-pe-stocks": "Low P/E",
+  "high-free-cash-flow-yield-stocks": "Cash machines",
+  "cheapest-ai-stocks": "Cheapest AI",
+  "growth-stocks": "Fast growers",
+  "best-performing-stocks-this-year": "Best this year",
+  "worst-performing-stocks-this-year": "Worst this year",
+  "stocks-near-52-week-highs": "Near their highs",
+  "long-term-stocks": "Long-term compounders",
+  "near-52-week-lows-analysts-like": "Lows analysts like",
+  "strong-buy-stocks": "Strong buys",
+  "most-upside-to-analyst-targets": "Most upside",
+  "oversold-stocks": "Oversold",
+  "most-shorted-stocks": "Most shorted",
+  "stocks-under-10": "Under $10",
+  "stocks-under-20": "Under $20",
+  "stocks-under-50": "Under $50",
+  "ai-stocks": "AI stocks",
+  "semiconductor-stocks": "Chip stocks",
+  "stocks-insiders-are-buying": "Insiders buying",
+  "stocks-hedge-funds-bought": "Funds buying",
+};
+
+/** The filter chips' words. */
+const GROUP_SHORT: Partial<Record<ListGroup, string>> = {
+  "Growth and momentum": "Growth",
+  "Analysts and trading": "Analysts",
+  "By share price": "By price",
+  "Insiders and funds": "Insiders",
+};
+
 const BASE = "https://www.stocksbrew.online";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -61,6 +100,33 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function BestHubPage() {
   const { input, lists } = await getAllBestLists();
   const closeDay = input.priceDay ? closeWords(input.priceDay, fmtDay(input.priceDay, true)) : undefined;
+  const ordered = [...LIST_GROUPS].sort((a, b) => hubOrder(a) - hubOrder(b));
+  const groups = ordered.filter((group) => lists.some((item) => item.built.list.group === group)).map((group) => GROUP_SHORT[group] ?? group);
+  // Each card's three logos: the list's top names, preferring ones no earlier card has shown, so the same three stocks
+  // do not front every dividend list.
+  const used = new Map<string, number>();
+  const cards: ListCard[] = ordered.flatMap((group) =>
+    lists
+      .filter((item) => item.built.list.group === group)
+      .map(({ built }) => {
+        const top = built.shown.map((row) => row.symbol);
+        const symbols = top
+          .map((symbol, index) => ({ symbol, index, seen: used.get(symbol) ?? 0 }))
+          .sort((x, y) => x.seen - y.seen || x.index - y.index)
+          .slice(0, 3)
+          .sort((x, y) => x.index - y.index)
+          .map((entry) => entry.symbol);
+        for (const symbol of symbols) used.set(symbol, (used.get(symbol) ?? 0) + 1);
+        return {
+          slug: built.list.slug,
+          href: bestListHref(built.list.slug),
+          title: SHORT_TITLE[built.list.slug] ?? built.list.heading,
+          group: GROUP_SHORT[group] ?? group,
+          count: built.count,
+          symbols,
+        };
+      }),
+  );
 
   return (
     <AppPage>
@@ -71,59 +137,9 @@ export default async function BestHubPage() {
         meta={<SourceLine source="Prices, company data and filings" asOf={closeDay} />}
         note={false}
       />
-      <p className="mb-4 max-w-[52rem] px-2 text-pretty text-[15px] leading-[22px] text-oa-fg sm:px-0">
-        Each list is one plain rule applied to every US stock we cover, ranked by one number. Open a list for the rule and the stocks.
-      </p>
-
-      <CardGrid cols={2} className="mb-4">
-        {[...LIST_GROUPS].sort((a, b) => hubOrder(a) - hubOrder(b)).map((group) => {
-          const members = lists.filter((item) => item.built.list.group === group);
-          if (members.length === 0) return null;
-          return (
-            <Panel
-              key={group}
-              flush
-              fill
-              label={
-                <span className="inline-flex items-center gap-2">
-                  <KindIcon name={GROUP_ICON[group]} className="size-4 text-oa-muted-fg" />
-                  {group}
-                </span>
-              }
-            >
-              <ul>
-                {members.map(({ built }) => (
-                  <li key={built.list.slug} className="border-b border-oa-border last:border-b-0">
-                    <AppLink
-                      href={bestListHref(built.list.slug)}
-                      className="block px-4 py-3 outline-none hover:bg-oa-accent focus-visible:bg-oa-accent"
-                    >
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className="min-w-0 text-pretty text-[15px] font-medium leading-5 text-oa-fg">{built.list.heading}</span>
-                        <span className={`${NUM} shrink-0 text-[13px] text-oa-muted-fg`}>
-                          {built.count === 1 ? "1 stock" : `${built.count} stocks`}
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-pretty text-[13.5px] leading-5 text-oa-muted-fg">{built.rule}</span>
-                      {built.shown.length > 0 ? (
-                        <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                          {built.shown.slice(0, 3).map((row) => (
-                            <span key={row.symbol} className="inline-flex items-center gap-1.5 text-[13px] leading-5 text-oa-fg">
-                              <StockLogo ticker={row.symbol} size={16} />
-                              <span className={NUM}>{row.symbol}</span>
-                              <span className={`${NUM} text-oa-muted-fg`}>{built.list.metric.format(row.value)}</span>
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                    </AppLink>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          );
-        })}
-      </CardGrid>
+      <div className="mb-4">
+        <ListGrid cards={cards} groups={groups} />
+      </div>
 
       <SourceLine className="px-2 sm:px-0" source="Prices, company data and filings" asOf={closeDay} note="Updated after every trading day" />
     </AppPage>

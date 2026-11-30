@@ -254,6 +254,18 @@ function mentionAt(cased: string, lower: string, ticker: string, name: string | 
 }
 
 /**
+ * Whether the headline names the stock before the first match of `words` (a move, "tumbles 11%"): the move is the
+ * stock's own, not another company's beside it ("Bloom Energy tumbles 11% despite Morgan Stanley…" is not MS's move).
+ */
+export function stockLeads(title: string, ticker: string, name: string | null | undefined, words: RegExp): boolean {
+  const cased = evened(title);
+  const lower = cased.toLowerCase();
+  const at = mentionAt(cased, lower, ticker.toUpperCase(), name);
+  const match = new RegExp(words.source, words.flags.replace("g", "")).exec(lower);
+  return at >= 0 && (!match || at < match.index);
+}
+
+/**
  * The tone of a headline and the one stock it is about. One stock named: that stock. Two named: only the one named
  * before the words that set the tone ("Nebius gains 13% on CoreWeave results" -> Nebius), and nothing when both or
  * neither come first, or when the stock is the object of the verb ("Morgan Stanley upgrades Nvidia" names MS too).

@@ -1,5 +1,5 @@
 import type { BriefingNews } from "@/lib/briefing";
-import { headlineNamesStock } from "@/lib/wire-headline-tone";
+import { headlineNamesStock, stockLeads } from "@/lib/wire-headline-tone";
 
 /**
  * Which story a briefing card may lead with, for members and the signed-out example alike (owner, round 6). A card's
@@ -11,10 +11,14 @@ import { headlineNamesStock } from "@/lib/wire-headline-tone";
 
 /** SEO filler, questions, opinion columns and personal-finance letters: nothing about the company itself. */
 const FILLER =
-  /\?\s*$|\b(?:facts? worth knowing|facts? to know|how investors (?:may|might|could|should) (?:respond|react)|(?:is )?a trending stock|surpasses (?:the )?market returns|outpaces (?:the )?stock market|outpaced the stock market|declines while market improves|some information for investors|what you should know|what to know|here['’]?s (?:why|what|how)|should you buy|is it time to buy|time to buy|key facts|beats? (?:the )?market:|key takeaways|jim cramer|cramer(?:['’]s)? (?:says|stance|take|thinks|picks?|on)|made a (?:big|huge|bold) (?:move|bet)|(?:sends?|sent) a (?:strong |\$[\d.]+ \w+ )?signal|shot in the arm|\d+-year-old|i['’]m \d+|how much tax)\b/i;
+  /\?\s*$|\b(?:facts? worth knowing|facts? to know|set you up for life|(?:draws?|attracts?|attracting) (?:fresh |new |renewed )?investor (?:focus|attention|interest)|stock price, news|quote and history|hint(?=:)|how investors (?:may|might|could|should) (?:respond|react)|(?:is )?a trending stock|surpasses (?:the )?market returns|outpaces (?:the )?stock market|outpaced the stock market|declines while market improves|some information for investors|what you should know|what to know|here['’]?s (?:why|what|how)|should you buy|is it time to buy|time to buy|key facts|beats? (?:the )?market:|key takeaways|jim cramer|cramer(?:['’]s)? (?:says|stance|take|thinks|picks?|on)|made a (?:big|huge|bold) (?:move|bet)|(?:sends?|sent) a (?:strong |\$[\d.]+ \w+ )?signal|shot in the arm|\d+-year-old|i['’]m \d+|how much tax)\b/i;
+/** A headline that opens with a question, whatever follows it ("Are X and Y over earning? Both fell 20%"). */
+const QUESTION_LED = /^\s*(?:are|is|should|can|could|will|would|why|what|how|does|do|did|has|have|which|who)\b[^?]{3,}\?/i;
 /** A wire's market roundup or futures column: the stock is one name in a story about the day. */
 const ROUNDUP =
   /^(?:stock market today|dow jones futures|stock market news|stocks? (?:making|to watch)|(?:midday|premarket|pre-market|after-hours) (?:movers|stocks)|market wrap|here are the|what['’]?s moving|top (?:gainers|losers)|biggest (?:movers|stock movers))\b|\b(?:stocks making the biggest moves|biggest movers)\b|^(?:nasdaq|s&p|dow)[\w\s&-]{0,20}futures\b|\b(?:wall st(?:reet)?|stock|us|u\.s\.|index) futures\b|\bin focus\s*[.!]?\s*$/i;
+/** Three or more topics run together before a colon ("Nvidia hearings, Anthropic IPO, Bitcoin's streak: …"): a roundup. */
+const TOPIC_LIST = /^[^:]{0,120}?,[^,:]{2,60},[^:]{2,80}:/;
 /** A headline that names three or more tickers in a row ("NVDA, TSLA, SNDK, CAPR, CRWV") is about the day, not one stock. */
 const TICKER_LIST = /\b[A-Z]{2,5}(?:\s*,\s*[A-Z]{2,5}){2,}\b/;
 /** A list of stocks or tips: "3 Stocks Tied To…", "5 reasons", "Which … is a better buy". */
@@ -27,7 +31,7 @@ const RUMOUR = /\b(?:market chatter|rumou?rs?|reportedly|allegedly|said to (?:ha
 /** How a thing works, not what happened: "Every December the Nasdaq-100 reshuffles", "What it means for…". */
 const EXPLAINER = /^(?:every|each)\s+(?:year|quarter|month|week|day|january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:explained|explainer|what (?:it|this|that) means|everything you need|how (?:to|does|do) |guide to)\b/i;
 /** A law firm fishing for plaintiffs. */
-const LAW_FIRM = /\b(?:class action|investigation notice|investors? (?:who|with) (?:lost|significant losses)|llp\b|law firm|shareholder alert|deadline alert|lose money investing)/i;
+const LAW_FIRM = /\b(?:class action|opportunity to lead|securities fraud (?:lawsuit|class|suit)|investigation notice|investors? (?:who|with) (?:lost|significant losses)|llp\b|law firm|shareholder alert|deadline alert|lose money investing)/i;
 /** A feed's footer standing in for a summary ("For questions about this article … email help@…"). */
 const BOILERPLATE_SUMMARY = /^\s*(?:for questions about|\(updates? )|\S+@\S+\.\w+/i;
 
@@ -40,9 +44,17 @@ const SAYS_UP = /\b(?:soars?|soared|jumps?|jumped|surges?|surged|rall(?:y|ies|ie
  * decision. Previews ("Q3 Earnings Preview", "ahead of earnings") and an executive talking ("CEO describes…") are not.
  */
 const REASON =
-  /\b(?:earnings|results|revenue|sales|profit|eps|quarter(?:ly)?|q[1-4]|guidance|outlook|forecast|beats?|miss(?:es|ed)?|tops estimates|upgrade[sd]?|downgrade[sd]?|price target|initiat\w* coverage|overweight|underweight|outperform|underperform|acquir\w+|acquisition|merger|buyback|repurchase|dividend|stock split|layoffs?|job cuts|fda|approv\w+|contract|deal|lawsuit|settle\w*|recall|offering|ipo|spin-?off)\b|\b(?:ceo|cfo|chief executive)\b.*\b(?:steps? down|resign\w*|depart\w*|exit\w*|replac\w*|oust\w*|retir\w*|fired|out)\b|\b(?:names?|appoints?|hires?) (?:a )?new (?:ceo|cfo|chief executive)\b/i;
+  /\b(?:earnings|results|revenue|sales|profit|eps|quarter(?:ly)?|q[1-4]|guidance|outlook|forecast|beats?|miss(?:es|ed)?|tops estimates|upgrade[sd]?|downgrade[sd]?|price target|initiat\w* coverage|overweight|underweight|outperform|underperform|acquir\w+|acquisition|merger|buyback|repurchase|dividend|stock split|layoffs?|job cuts|fda|approv\w+|contract|deal|lawsuit|settle\w*|recall|offering|ipo|spin-?off)\b|\bagree(?:s|d)? to (?:buy|acquire|sell|merge)\b|\b(?:ceo|cfo|chief executive)\b.*\b(?:steps? down|resign\w*|depart\w*|exit\w*|replac\w*|oust\w*|retir\w*|fired|out)\b|\b(?:names?|appoints?|hires?) (?:a )?new (?:ceo|cfo|chief executive)\b/i;
+/** An analyst's rating or target action on the stock. */
+const RATING_ACTION = /\b(?:upgrade[sd]?|downgrade[sd]?|price target|initiat\w* coverage|overweight|underweight|outperform|underperform)\b/i;
 /** Before the event, or about it rather than the event itself. */
 const NOT_YET = /\b(?:preview|what to expect|ahead of (?:its )?(?:earnings|results|report)|before (?:its )?(?:earnings|results)|to (?:release|report)|release date|earnings date|call summary|transcript|describes|discusses|talks|says)\b/i;
+/**
+ * A move said with its size ("up 6%", "gains 4.2%", "retreat 8%", "hits a 52-week high"). Words like "gains" or
+ * "declines" count only with a figure: "gains FDA nod" and "declines to comment" are not moves.
+ */
+const MOVE_FIGURE =
+  /\b(?:up|down|gains?|gained|declines?|declined|advances?|advanced|retreats?|retreated|rebounds?|rebounded|loses|lost|adds?|added)\s+(?:about |nearly |almost |over |more than )?[\d.]+%|\b(?:52-week|all-time|record) (?:high|low)\b/i;
 /** A headline about trading outside the regular session: it can disagree with the day's move and still be right. */
 const EXTENDED_HOURS = /\b(?:after[- ]hours|after the (?:bell|close)|post-?market|premarket|pre-market|extended(?:[- ]hours)? trading|late trad(?:e|ing)|overnight trading)\b/i;
 
@@ -59,13 +71,32 @@ export function newsJunk(article: Pick<BriefingNews, "title" | "summary">, optio
   if (!options.headlineOnly && (summary.trim().length < 40 || BOILERPLATE_SUMMARY.test(summary))) return "no summary";
   // Checked on the raw title too, so a wire's "Analysis-" or "Update:" tag still counts.
   if (LAW_FIRM.test(title)) return "law firm";
-  if (ROUNDUP.test(title) || TICKER_LIST.test(title)) return "roundup";
+  if (ROUNDUP.test(title) || TICKER_LIST.test(title) || TOPIC_LIST.test(title)) return "roundup";
   if (RUMOUR.test(title)) return "rumour";
   if (EXPLAINER.test(title) || /^(?:analysis|opinion|commentary)\s*[-:–]/i.test(title)) return "explainer";
   if (LISTICLE.test(title)) return "listicle";
   if (OPINION.test(title)) return "opinion";
-  if (FILLER.test(title)) return "filler";
+  if (FILLER.test(title) || QUESTION_LED.test(title)) return "filler";
   return null;
+}
+
+/**
+ * Whether a headline on a stock's own feed says something happened that matters: a reason line (results, a rating or
+ * target change, guidance, a deal, a leadership change, a regulator's decision) or a move ("sinks 10% in a week"),
+ * names the stock, and is not junk (`newsJunk`). The stock page's "What changed" keeps only these (owner, Nov 30: "only show whats
+ * important"). Pure.
+ */
+export function newsMatters(title: string, stock: { ticker: string; name: string | null | undefined }): boolean {
+  const text = title.replace(/\s+/g, " ").trim();
+  if (!text || newsJunk({ title: text, summary: "" }, { headlineOnly: true })) return false;
+  // A feed tagged with the stock still carries rivals' stories ("Oklo slides 7%" on NuScale): it must name this one.
+  if (!headlineNamesStock(text, stock.ticker, stock.name)) return false;
+  // An event or a move counts only when it is this stock's: named before the words that make it one ("Broadcom wins as
+  // TPUs beat Nvidia" is not Nvidia's beat; "owns a great deal of Nvidia stock" is not a deal).
+  if (REASON.test(text) && !NOT_YET.test(text) && stockLeads(text, stock.ticker, stock.name, REASON)) return true;
+  // A rating action names its stock after the verb ("Jefferies upgrades AMD to Buy"), and is still that stock's news.
+  if (RATING_ACTION.test(text)) return true;
+  return [SAYS_UP, SAYS_DOWN, MOVE_FIGURE].some((words) => words.test(text) && stockLeads(text, stock.ticker, stock.name, words));
 }
 
 /**

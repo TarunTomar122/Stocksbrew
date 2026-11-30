@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 
 import { JsonLd, breadcrumbLd } from "@/components/docs/json-ld";
-import { InsiderTable } from "@/components/follow/insider-table";
+import { InsiderTableGated } from "@/components/follow/insider-table-gated";
 import { AppPage, CardGrid, NUM, PageHead, Panel, SourceLine, StatStrip, fmtDay } from "@/components/oa/kit";
 import { StockLogo } from "@/components/stock-logo";
 import { todayET } from "@/lib/calendar-shared";
@@ -25,6 +25,9 @@ import { AppLink } from "@/components/oa/app-link";
  */
 
 export const revalidate = 900;
+
+/** Trades shown to everyone on the shared page; the rest are Pro (lib/entitlements.ts ownership_detail). */
+const OPEN_ROWS = 3;
 
 type Props = { params: { ticker: string } };
 
@@ -117,7 +120,8 @@ export default async function InsiderStockPage({ params }: Props) {
             ]}
           />
           <section aria-label="Trades" className="mb-4">
-            <InsiderTable trades={sorted} initialSide="all" group={false} today={etToday()} />
+            {/* The newest few trades for everyone; the rest for Pro, fetched by the browser (never in this shared page). */}
+            <InsiderTableGated ticker={ticker} open={sorted.slice(0, OPEN_ROWS)} held={Math.max(0, sorted.length - OPEN_ROWS)} today={etToday()} />
           </section>
         </>
       ) : null}

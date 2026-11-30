@@ -1158,19 +1158,29 @@ export type SectorPeerRow = {
   market_cap?: number;
   pe_ttm?: number;
   revenue_growth_yoy_pct?: number;
+  /** The peer's other multiples (tm_stock_facts `valuation`), for the Valuation tab's rivals median. */
+  forward_pe?: number;
+  price_to_sales?: number;
+  price_to_fcf?: number;
+  ev_to_ebitda?: number;
 };
 
 function peerFundamentalsFromDocs(
   instrumentId: string,
   factsById: PeerDocs["factsById"],
   pricesById: PeerDocs["prices"],
-): Pick<SectorPeerRow, "market_cap" | "pe_ttm" | "revenue_growth_yoy_pct"> {
+): Pick<SectorPeerRow, "market_cap" | "pe_ttm" | "revenue_growth_yoy_pct" | "forward_pe" | "price_to_sales" | "price_to_fcf" | "ev_to_ebitda"> {
   const facts = factsById.get(instrumentId);
   const price = pricesById.get(instrumentId);
+  const valuation = facts?.valuation;
   return {
     market_cap: facts?.quick_stats?.market_cap ?? price?.fundamentals?.market_cap ?? undefined,
     pe_ttm: facts?.quick_stats?.pe_ttm ?? price?.fundamentals?.pe_ttm ?? undefined,
     revenue_growth_yoy_pct: facts?.financials?.revenue_growth_yoy_pct ?? undefined,
+    forward_pe: valuation?.forward_pe ?? undefined,
+    price_to_sales: valuation?.price_to_sales ?? undefined,
+    price_to_fcf: valuation?.price_to_fcf ?? undefined,
+    ev_to_ebitda: valuation?.ev_to_ebitda ?? undefined,
   };
 }
 
@@ -1186,6 +1196,10 @@ const PEER_FIELDS = [
   "quick_stats.market_cap",
   "quick_stats.pe_ttm",
   "financials.revenue_growth_yoy_pct",
+  "valuation.forward_pe",
+  "valuation.price_to_sales",
+  "valuation.price_to_fcf",
+  "valuation.ev_to_ebitda",
 ] as const;
 
 type PeerDocs = {
@@ -1196,6 +1210,7 @@ type PeerDocs = {
   factsById: Map<string, {
     quick_stats?: Pick<NonNullable<StockFacts["quick_stats"]>, "market_cap" | "pe_ttm">;
     financials?: Pick<NonNullable<StockFacts["financials"]>, "revenue_growth_yoy_pct">;
+    valuation?: Pick<NonNullable<StockFacts["valuation"]>, "forward_pe" | "price_to_sales" | "price_to_fcf" | "ev_to_ebitda">;
   }>;
   instrumentsById: Map<string, Partial<Pick<Instrument, "name">>>;
 };

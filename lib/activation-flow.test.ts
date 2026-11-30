@@ -54,13 +54,14 @@ describe("first Watchlist activation flow", () => {
     expect(stockPage).toContain("levels: hasLevels");
     expect(stockPage).not.toContain("StockDetail");
     expect(report).toContain("!data.gate.levels");
-    expect(report).toContain("<LevelsLock");
+    // The hidden zones' unlock sits on the chart (components/oa/gate.tsx ZonesNotice), not in a card by the call.
+    expect(report).toContain("<ZonesNotice");
   });
 
   it("keeps the stock unlock CTA at a mobile-safe tap height", () => {
     const report = source("components/stock-report/report.tsx");
     const gate = source("components/oa/gate.tsx");
-    expect(report).toContain('<LockCard feature="stock_zones"');
+    expect(report).toContain("<ZonesNotice");
     expect(gate).toContain('<OaButton size="sm" loading={busy} onClick={act} className="max-sm:min-h-11');
   });
 

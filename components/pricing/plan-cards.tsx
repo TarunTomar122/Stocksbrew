@@ -8,7 +8,6 @@ import { startDodoCheckout } from "@/lib/dodo-checkout-client";
 import { trackCheckoutClicked, trackCheckoutFailed } from "@/lib/product-analytics";
 import { signInWithGoogle } from "@/lib/sign-in";
 import Link from "next/link";
-import { FREE_COVERED_STOCKS, FREE_COVERED_WORD } from "@/lib/paywall-flag";
 
 export type PricingPeriod = "monthly" | "yearly";
 
@@ -29,26 +28,6 @@ export type PlanPrice = {
 
 const OUTLINE_LINK =
   "flex h-11 w-full items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--oa-fg)_22%,transparent)] bg-oa-card text-[15px] font-medium text-oa-fg outline-none transition-colors hover:bg-oa-accent focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--oa-ring)_60%,transparent)]";
-
-/** How many stocks get the full report, drawn: a dot per covered stock on Free, a full row on Pro. */
-function Coverage({ every }: { every: boolean }) {
-  const dots = every ? 28 : FREE_COVERED_STOCKS;
-  return (
-    // Wraps inside a one-dot-tall box, so a narrow card shows only whole dots, never one cut in half at the edge.
-    <div aria-hidden="true" className="mt-3 flex h-3 flex-wrap items-center gap-x-[5px] gap-y-3 overflow-hidden">
-      {Array.from({ length: dots }, (_, index) => (
-        <span key={index} className={`block h-3 w-3 shrink-0 rounded-full bg-oa-primary`} />
-      ))}
-      {every ? null : (
-        <>
-          {Array.from({ length: 28 - FREE_COVERED_STOCKS }, (_, index) => (
-            <span key={`off-${index}`} className="block h-3 w-3 shrink-0 rounded-full border border-oa-muted-fg/40" />
-          ))}
-        </>
-      )}
-    </div>
-  );
-}
 
 function Points({ items }: { items: string[] }) {
   return (
@@ -92,7 +71,6 @@ export function PlanCards({
   const [busy, setBusy] = React.useState<"free" | "pro" | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const active = prices.find((price) => price.period === period) ?? prices[0];
-  const yearly = prices.find((price) => price.period === "yearly");
 
   async function startFree() {
     setError(null);
@@ -126,9 +104,7 @@ export function PlanCards({
   }
 
   const trial = trialEligible && market === "US";
-  const terms = trial
-    ? `3 days free, then ${active?.price ?? ""} ${active?.per ?? ""} unless you cancel. Starting the trial asks for a card.`.replace(/\s+/g, " ")
-    : "Cancel in one click. Refund in the first seven days.";
+  const terms = trial ? "Card needed. Cancel anytime." : "Cancel anytime.";
   const periodSwitch =
     plan !== "pro" && prices.length > 1 ? (
       <div role="radiogroup" aria-label="Billing period" className="inline-flex rounded-md border border-oa-border bg-oa-bg p-0.5">
@@ -170,8 +146,6 @@ export function PlanCards({
           <span className="oa-mono text-[44px] font-semibold leading-[52px] tracking-[-0.02em] text-oa-fg">{market === "IN" ? "₹0" : "$0"}</span>
           <span className="text-[14px] text-oa-muted-fg">forever</span>
         </p>
-        <p className="mt-3 text-[16px] font-medium leading-6 text-oa-fg">The full report on {FREE_COVERED_STOCKS} stocks you choose</p>
-        <Coverage every={false} />
         <Points items={freePoints} />
         <div className="mt-auto pt-6">
           {plan === "anon" ? (
@@ -183,7 +157,7 @@ export function PlanCards({
               Open your stocks
             </Link>
           )}
-          <p className="mt-2 text-[13px] leading-[18px] text-oa-muted-fg">No card. Swap one of your {FREE_COVERED_WORD} stocks each week.</p>
+          <p className="mt-2 text-[13px] leading-[18px] text-oa-muted-fg">No card needed.</p>
         </div>
       </section>
 
@@ -198,15 +172,6 @@ export function PlanCards({
           <span className="oa-mono text-[44px] font-semibold leading-[52px] tracking-[-0.02em] text-oa-fg">{active?.price}</span>
           <span className="text-[14px] text-oa-muted-fg">{active?.per}</span>
         </p>
-        {active?.period === "yearly" && active.note ? (
-          <p className="text-[13px] leading-[18px] text-oa-muted-fg">{active.note}</p>
-        ) : yearly && plan !== "pro" ? (
-          <p className="text-[13px] leading-[18px] text-oa-muted-fg">
-            Or {yearly.price} {yearly.per} if you pay yearly.
-          </p>
-        ) : null}
-        <p className="mt-3 text-[16px] font-medium leading-6 text-oa-fg">The full report on every stock</p>
-        <Coverage every />
         <Points items={proPoints} />
         <div className="mt-auto pt-6">
           {plan === "pro" ? (

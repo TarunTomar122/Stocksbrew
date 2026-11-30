@@ -81,9 +81,9 @@ describe("Pulse, Social, Watchlist, and home cleanup", () => {
     // The chart carries at most two labels, so support and resistance live in the Technicals section only.
     expect(report).not.toContain("Support ${level(");
     expect(report).not.toContain("Resistance ${level(");
-    expect(sections).toContain("fin(levels?.support)");
-    expect(sections).toContain("fin(levels?.resistance)");
-    expect(sections).toContain('<Panel label="Range and levels">');
+    // Drawn as lines on the Price trend chart (components/stock-report/tab-parts.tsx PriceTrendChart).
+    expect(sections).toContain("support: levels?.support");
+    expect(sections).toContain("resistance: levels?.resistance");
   });
 
   it("keeps the homepage market-read card compact without the return-period strip", () => {

@@ -1,3 +1,4 @@
+import { StockLogo } from "@/components/stock-logo";
 import * as React from "react";
 
 import { EquityChart } from "@/components/backtest/equity-chart";
@@ -19,7 +20,7 @@ export function exampleHref(text: string): string {
 }
 
 /** One input, sent as a plain GET so it works before any script loads. */
-export function BasketForm({ value = "", autoFocus = false, compact = false }: { value?: string; autoFocus?: boolean; compact?: boolean }) {
+export function BasketForm({ value = "", autoFocus = false, compact = false, placeholders }: { value?: string; autoFocus?: boolean; compact?: boolean; placeholders?: readonly string[] }) {
   return (
     <form action="/api/baskets/build" method="get" className={`flex flex-col gap-2 sm:flex-row sm:items-center ${compact ? "" : "sm:gap-3"}`} role="search">
       <label htmlFor="basket-q" className="sr-only">
@@ -34,14 +35,14 @@ export function BasketForm({ value = "", autoFocus = false, compact = false }: {
         defaultValue={value}
         autoFocus={autoFocus}
         autoComplete="off"
-        placeholder="Describe a theme in your own words"
+        placeholder={placeholders?.length ? `Try: ${placeholders[0]}` : "Describe a theme in your own words"}
         className="h-11 w-full min-w-0 rounded-lg sm:w-auto sm:flex-1 border border-oa-border bg-oa-bg px-3.5 text-[15px] text-oa-fg outline-none placeholder:text-oa-muted-fg focus:border-oa-primary focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--oa-ring)_60%,transparent)]"
       />
       <button
         type="submit"
         className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg bg-oa-primary px-4 text-[14px] font-medium text-oa-primary-fg outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--oa-ring)_60%,transparent)]"
       >
-        {compact ? "Rebuild" : "Build the basket"}
+        {compact ? "Rebuild" : "Build"}
       </button>
     </form>
   );
@@ -202,5 +203,54 @@ export function BacktestBlock({ test }: { test: BasketBacktest }) {
         </section>
       </div>
     </div>
+  );
+}
+
+/**
+ * The examples as ready-made baskets (owner, Nov 30: "this page needs to be better"): a short name, three logos, how
+ * many stocks fit and how they did over the past year against the S&P 500. One tap builds it.
+ */
+export function ExampleCards({ previews }: { previews: Array<{ text: string; count: number; symbols: string[]; avg1y: number | null; benchmark1y: number | null }> }) {
+  if (!previews.length) return null;
+  const pct = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(0)}%`;
+  return (
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {previews.map((item) => {
+        const beat = item.avg1y != null && item.benchmark1y != null ? item.avg1y >= item.benchmark1y : null;
+        return (
+          <li key={item.text}>
+            <a
+              href={exampleHref(item.text)}
+              rel="nofollow"
+              className="flex h-full flex-col justify-between gap-3 rounded-xl border border-oa-border bg-oa-card px-4 py-3.5 outline-none transition-colors hover:border-oa-fg/30 focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--oa-ring)_60%,transparent)]"
+            >
+              <span className="text-pretty text-[15px] font-semibold leading-5 text-oa-fg">{item.text}</span>
+              <span className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2">
+                  <span className="flex -space-x-1.5">
+                    {item.symbols.map((symbol) => (
+                      <span key={symbol} className="rounded-full ring-2 ring-oa-card">
+                        <StockLogo ticker={symbol} size={24} />
+                      </span>
+                    ))}
+                  </span>
+                  <span className="oa-mono text-[13px] text-oa-muted-fg">{item.count}</span>
+                </span>
+                {item.avg1y != null ? (
+                  <span className="oa-mono text-right text-[13px] leading-4">
+                    <span className="font-semibold" style={{ color: item.avg1y >= 0 ? "var(--signal-bullish)" : "var(--signal-bearish)" }}>
+                      {pct(item.avg1y)}
+                    </span>
+                    {item.benchmark1y != null ? (
+                      <span className="block text-[11.5px] text-oa-muted-fg">{`S&P ${pct(item.benchmark1y)}${beat ? " ▲" : " ▼"}`}</span>
+                    ) : null}
+                  </span>
+                ) : null}
+              </span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

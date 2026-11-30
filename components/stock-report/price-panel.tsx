@@ -176,6 +176,7 @@ export function PricePanel({
   levels = [],
   currency,
   defaultRange = "1Y",
+  notice = null,
 }: {
   ticker: string;
   /** The ranges as they are, or `packed` (one shared series, see packChartRanges), which is smaller to send. */
@@ -186,6 +187,8 @@ export function PricePanel({
   levels?: PanelLevel[];
   currency: string;
   defaultRange?: ChartRangeKey;
+  /** The hidden zones' unlock (report.tsx), shown on the plot between two faint hatched bands. */
+  notice?: React.ReactNode;
 }) {
   const ranges = useMemo(() => rangesProp ?? (packed ? unpackChartRanges(packed) : []), [rangesProp, packed]);
   const initial = ranges.find((range) => range.key === defaultRange)?.key ?? ranges[ranges.length - 1]?.key;
@@ -360,7 +363,7 @@ export function PricePanel({
 
   return (
     <figure className="m-0">
-      <div className="flex items-center justify-between gap-x-3 px-3.5 pb-2 pt-3 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3.5 pb-2 pt-3 sm:px-4">
         <div className="flex items-center gap-0.5 rounded-lg bg-oa-bg p-0.5" role="group" aria-label="Chart range">
           {ranges.map((item) => {
             const active = item.key === range.key;
@@ -383,6 +386,7 @@ export function PricePanel({
             );
           })}
         </div>
+
         <p className="oa-mono shrink-0 whitespace-nowrap text-[12px] leading-5 text-oa-muted-fg">
           <span className="font-medium" style={{ color: lineColor }}>
             {signedPct(range.changePct, Math.abs(range.changePct) >= 100 ? 0 : 1)}
@@ -397,6 +401,25 @@ export function PricePanel({
         role="img"
         aria-label={`${ticker} price, ${range.label} range: ${money(points[0]!.close, currency)} on ${fmtDate(points[0]!.date)} to ${money(last, currency)} on ${fmtDate(points[n - 1]!.date)}, ${signedPct(range.changePct)}. ${markers.length} marked events.`}
       >
+        {/* Hidden zones (owner, Nov 30: "zone colors and a lock there"): two faint hatched bands with no price on them,
+            fixed near the top and bottom of the plot so they never mark a real level, and the unlock in the middle. */}
+        {notice ? (
+          <div className="pointer-events-none absolute inset-y-0 left-0 right-12 z-[2]">
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 top-[6%] h-[16%] rounded-sm"
+              style={{ background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--signal-bearish) 13%, transparent) 0 6px, transparent 6px 12px)" }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-[8%] h-[18%] rounded-sm"
+              style={{ background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--signal-bullish) 13%, transparent) 0 6px, transparent 6px 12px)" }}
+            />
+            <div className="pointer-events-auto absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-oa-border bg-oa-card px-4 py-2 shadow-[0_4px_16px_rgba(40,25,5,0.14)]">
+              {notice}
+            </div>
+          </div>
+        ) : null}
         {/* plot */}
         <div
           ref={setPlotEl}

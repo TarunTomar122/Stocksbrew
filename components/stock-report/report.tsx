@@ -1,129 +1,59 @@
 import { Suspense, type ReactNode } from "react";
 import { todayET } from "@/lib/calendar-shared";
 
-import { EmailCapture } from "@/components/email-capture";
-import { RangeBar } from "@/components/oa/kit";
-import { CALL_PLAIN, countWord, plainAction, wholeSentences } from "@/lib/plain-copy";
-import { CoverButton, LockCard } from "@/components/oa/gate";
+import { CALL_PLAIN, plainAction, wholeSentences } from "@/lib/plain-copy";
+import { ReportUpsell, ZonesNotice } from "@/components/oa/gate";
+import { limitFor } from "@/lib/entitlements";
 import { ProCheckoutButton } from "@/components/oa/pro-checkout-button";
 import { StockLogo } from "@/components/stock-logo";
 import { TrackButton } from "@/components/track-button";
 import { TrackView } from "@/components/track-view";
 import { AskPageHint } from "@/components/ask/ask-page-hint";
-import { capitalize, dayPossessive } from "@/lib/day-words";
+import { capitalize } from "@/lib/day-words";
 import { sessionLabel } from "@/lib/session-label";
 import { packChartRanges, type CallWord, type ChartRange, type PackedChartRanges } from "@/lib/stock-chart";
 
 import { AlertControls, type SuggestedAlert } from "./alert-controls";
-import { callLine, callMeaning } from "./call-line";
-import { briefFacts, briefLeadOf, capTier, compactMoney, daysBetween, fin, fmtDate, fmtStamp, levelFormatter, moneyFormatter, relativeDays, shortFact, signedPct } from "./format";
+import { callMeaning } from "./call-line";
+import { briefFacts, briefLeadOf, capTier, compactMoney, daysBetween, fin, fmtDate, fmtStamp, levelFormatter, moneyFormatter, shortFact, signedPct } from "./format";
 import { ExtendedHoursLine } from "./extended-hours-line";
 import { FactCards } from "./fact-cards";
-import { FilingChanges } from "./filing-changes";
+import { KeyFactTiles, type KeyFact } from "./key-facts";
 import { PricePanel, type PanelZone } from "./price-panel";
-import { LockIcon, Missing, MoreLink, NUM, Panel, StatGrid, Tag, TONE_COLOR, type Tone } from "./primitives";
+import { LockIcon, Missing, MoreLink, NUM, Panel, Tag, TONE_COLOR, type Tone } from "./primitives";
 import { PhoneSections } from "./phone-sections";
 import { NO_EXTRAS, toSectionData } from "./section-data";
 import { sectionAvailability } from "./sections";
 import type { ReportData } from "./types";
-import { stockCallSteps, type CallSteps } from "@/lib/next-steps";
 import Link from "next/link";
 import { AppLink } from "@/components/oa/app-link";
 import { ownCallLevel, type CallLevel } from "@/lib/call-level";
 import { askContext, formatAskContext } from "@/lib/ask-context";
-import { FREE_COVERED_WORD } from "@/lib/paywall-flag";
-import { limitFor } from "@/lib/entitlements";
 import { LatestResults } from "@/components/results/latest-results";
-import { RecipeEntry } from "@/components/agent-recipes/recipe-entry";
 
-const CALL_TONE: Record<CallWord, Tone | null> = { Add: "up", Hold: null, Trim: "down" };
+
+/** A hook, not a fact: "isn't just financial", "more than meets the eye", "here's why", "what it means". */
+const TEASER = /\b(?:isn['’]t just|is(?:n['’]t| not) only|more than (?:meets|just)|here['’]s (?:why|what|how)|what (?:it|this) means|the real story|the bigger picture|why it matters)\b/i;
+
+/** "Cheaper than its sector (21.3x)", "Pricier than its sector (12.1x)", "About level with its sector (16.0x)". */
+function peVersusSector(pe: number, sector: number | null): string | undefined {
+  if (sector == null || !Number.isFinite(sector) || sector <= 0) return undefined;
+  const ratio = pe / sector;
+  const at = `${sector.toFixed(1)}×`;
+  if (ratio < 0.9) return `Cheaper than its sector (${at})`;
+  if (ratio > 1.1) return `Pricier than its sector (${at})`;
+  return `About level with its sector (${at})`;
+}
 
 /** Words in a "news behind our call" row at most: one concise line (judges, ship 85). */
 const NEWS_FACT_WORDS = 12;
 
-/** Long research reports a free account gets each month (lib/entitlements.ts). */
-const LONG_REPORTS_FREE = limitFor("deep_research", "free");
 
 /**
  * The long research report on a US stock, for a signed-in reader, who can run it on their plan's monthly allowance.
  * Not for a signed-out reader who sees the full-report box: it says the long report comes with a free account, so the
  * page keeps one lock.
  */
-function LongReportLink({ ticker }: { ticker: string }) {
-  return (
-    <Link
-      href={`/stock/${encodeURIComponent(ticker)}/research`}
-      prefetch={false}
-      data-track="research_entry_clicked"
-      data-track-ticker={ticker}
-      className="oa-surface flex items-center gap-3 border border-oa-border bg-oa-card px-3.5 py-3 outline-none transition-colors hover:bg-oa-accent focus-visible:bg-oa-accent sm:px-4"
-    >
-      <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 shrink-0 text-oa-primary" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 2.5h7l3 3v8H3z" />
-        <path d="M10 2.5v3h3M5.5 8.5h5M5.5 11h3.5" />
-      </svg>
-      <span className="min-w-0 text-pretty text-[14px] leading-5 text-oa-fg">
-        {/* One line, no muted second sentence (owner rule 8). */}
-        <span className="font-medium">Read a long, sourced report on {ticker}</span>
-      </span>
-    </Link>
-  );
-}
-
-/**
- * What the full report adds on this stock, in one short line, from what the plan really holds back on the page
- * (components/stock-page-stream.tsx strips each of them for a stock this viewer does not cover): the call's own price
- * when it has one, the whole written brief, the scorecard and how the call has moved. lib/entitlements.ts `stock_zones`.
- */
-function fullReportAdds(hidden: ReportData["gate"]["hiddenLevel"], priceNamed: boolean): string {
-  if (priceNamed) return "It also has the whole brief, the scorecard and how the call has moved.";
-  const price = hidden ? (hidden.label === "We'd sell some above" ? "our sell price, " : "our buy price, ") : "";
-  return `The full report adds ${price}the whole brief, the scorecard and how the call has moved.`;
-}
-
-/**
- * The page's one lock (owner rule 1: one named lock, not a blurb beside a second button), in the stock header beside
- * the call's level line. Its title is what it holds ("The price we'd buy JPM at comes with a free account."), then one
- * short line on what the full report adds (judges, ship 44: make the lock tangible), then how to get it.
- */
-function LevelsLock({ ticker, instrumentId, tracked, gate, market, named }: { ticker: string; instrumentId: string; tracked: boolean; gate: ReportData["gate"]; market: "US" | "IN"; named: string | null }) {
-  // "Covering" is our word; readers get "the full report on five (three on PAYWALL_V2) stocks you pick".
-  const left = `${gate.slotsLeft} of your ${FREE_COVERED_WORD} free full reports ${gate.slotsLeft === 1 ? "is" : "are"} left`;
-  const title = named ? named.replace(/\.$/, "") : gate.plan === "anon" ? `Read the full report on ${ticker} with a free account` : `Get the full report on ${ticker}`;
-  const longReports = market === "US" && LONG_REPORTS_FREE > 0 ? `, plus ${countWord(LONG_REPORTS_FREE).toLowerCase()} long research ${LONG_REPORTS_FREE === 1 ? "report" : "reports"} a month` : "";
-  const how =
-    gate.plan === "anon"
-      ? // The long research report needs an account too, so it is said here instead of in a second box (owner, Nov 12).
-        `A free account gets it on ${FREE_COVERED_WORD} stocks you pick${longReports}.`
-      : !tracked
-        ? gate.slotsLeft > 0
-          ? `Add ${ticker} to your portfolio to use one of your free full reports. ${left}.`
-          : `All ${FREE_COVERED_WORD} of your free full reports are in use. Add ${ticker} and swap it in (one swap a week on Free), or go Pro for every stock.`
-        : gate.slotsLeft > 0
-          ? `You follow ${ticker}. Turn on its full report to see it. ${left}.`
-          : `All ${FREE_COVERED_WORD} of your free full reports are in use. Swap one out in Portfolio to make room for ${ticker}, or go Pro for every stock.`;
-  const body = (
-    <>
-      <span className="block font-medium text-oa-fg">{fullReportAdds(gate.hiddenLevel ?? null, Boolean(named))}</span>
-      <span className="mt-1 block">{how}</span>
-    </>
-  );
-  return (
-    <div className="flex flex-col gap-2">
-      <LockCard feature="stock_zones" plan={gate.plan} trialEligible={gate.trialEligible} ticker={ticker} title={title} body={body} stacked />
-      {gate.plan === "free" && tracked ? (
-        gate.slotsLeft > 0 ? (
-          <CoverButton instrumentId={instrumentId} ticker={ticker} />
-        ) : (
-          <Link prefetch={false} href="/portfolio" className="self-start text-[13px] font-medium text-oa-primary hover:underline">
-            Choose your {FREE_COVERED_WORD} in Portfolio
-          </Link>
-        )
-      ) : null}
-    </div>
-  );
-}
-
 function ProLock({ ticker, market, what, compact = false }: { ticker: string; market: "US" | "IN"; what: string; compact?: boolean }) {
   return (
     <div className="flex flex-col gap-3 px-3.5 py-4 sm:px-4">
@@ -146,39 +76,6 @@ function ProLock({ ticker, market, what, compact = false }: { ticker: string; ma
   );
 }
 
-/**
- * The call's next step (a question for Ask, or an agent to watch it), one link per line. Each opens prefilled;
- * nothing runs or saves on its own. No trailing arrow (owner rule 1): the line itself is the control.
- */
-function CallNextSteps({ ticker, steps }: { ticker: string; steps: CallSteps }) {
-  const link = "rounded font-medium text-oa-primary hover:underline";
-  return (
-    <ul
-      role="list"
-      data-track-links="insight_clicked"
-      data-track-insight-id="stock-call"
-      data-track-insight-kind="call"
-      data-track-ticker={ticker}
-      className="flex flex-col gap-1.5 text-[13px] leading-5"
-    >
-      {steps.ask.map((step) => (
-        <li key={step.href}>
-          <AppLink href={step.href} data-track-target="ask" className={link}>
-            {step.label}
-          </AppLink>
-        </li>
-      ))}
-      {steps.watch ? (
-        <li>
-          <AppLink href={steps.watch.href} data-track-target="watch" className={link}>
-            {steps.watch.label}
-          </AppLink>
-        </li>
-      ) : null}
-    </ul>
-  );
-}
-
 /** The chart's ranges as one shared series when they pack (a quarter of the bytes), else as they are. */
 function packedOrRanges(ranges: ChartRange[]): { packed: PackedChartRanges } | { ranges: ChartRange[] } {
   const packed = packChartRanges(ranges);
@@ -190,8 +87,11 @@ export function StockReport({
   related,
   below,
   signals,
+  changed,
 }: {
   data: ReportData;
+  /** What changed (below.tsx `StockChangedPanel`), streamed in beside the read and the risk changes. */
+  changed?: ReactNode;
   /** The good and watch tally (./signal-ui.tsx `SignalStrip`), streamed in once every section it counts has loaded. */
   signals?: ReactNode;
   /** Links to the stock's sector, rivals, insiders and earnings pages, streamed in under the head. */
@@ -203,8 +103,7 @@ export function StockReport({
   const today = todayET(Number.isFinite(Date.parse(nowIso)) ? Date.parse(nowIso) : Date.now());
   const money = moneyFormatter(currency);
   const level = levelFormatter(currency);
-  // The session the quote is from: the call line says "today's" price only when it is today's.
-  const priceSession = market === "US" ? sessionLabel(stock.captured_at ?? null, Number.isFinite(Date.parse(nowIso)) ? Date.parse(nowIso) : Date.now()) : null;
+
 
   const dayPct = fin(stock.day_change_pct) ? stock.day_change_pct : null;
   const dayAbs = fin(stock.day_change_abs) ? stock.day_change_abs : null;
@@ -239,6 +138,12 @@ export function StockReport({
     } else if (own?.label === "We'd sell some above") {
       zones.push({ key: "trim", price: own.price, side: "above", tone: "down", label: `Sell some above ${level(own.price)}` });
       suggested.push({ id: "trim", label: "Sell-some price", condition: "above", price: own.price, note: `Sell some above ${level(own.price)}` });
+    } else if (read.call === "Hold") {
+      // A Keep draws both sides as quiet bands (owner, Nov 30), so the price is seen sitting between them: the reason
+      // it is a Keep. Only a sell price above the buy price, so the bands never cross.
+      const trim = trimAbove && (!addBelow || trimAbove > addBelow) ? trimAbove : null;
+      if (addBelow) zones.push({ key: "add", price: addBelow, side: "below", tone: "up", label: `Buy more below ${level(addBelow)}` });
+      if (trim) zones.push({ key: "trim", price: trim, side: "above", tone: "down", label: `Sell some above ${level(trim)}` });
     }
   }
   // Support and resistance stay in Technicals: the chart carries at most two labels.
@@ -253,47 +158,56 @@ export function StockReport({
   const pe = fundamentals?.pe_ttm ?? facts?.quick_stats?.pe_ttm ?? null;
   const high52 = fundamentals?.week_52_high;
   const low52 = fundamentals?.week_52_low;
-  const headerStats = [
-    fin(marketCap) && marketCap > 0 ? { label: "Company value", value: compactMoney(marketCap, currency) } : null,
-    fin(pe) && pe > 0 ? { label: "Price / last year's earnings", value: `${pe.toFixed(1)}×` } : null,
-    fin(stock.day_low) && fin(stock.day_high) && stock.day_high > stock.day_low
-      ? { label: "Today's range", value: <RangeBar low={stock.day_low} high={stock.day_high} value={stock.price} className="w-36 sm:w-44" /> }
+  // Key facts as tiles (./key-facts.tsx, owner, Nov 30: "too cramped"): each figure with one plain line on what it
+  // means, the two ranges as wide tiles. Not yesterday's close (the day's change says it) nor the next report (the
+  // timeline's "Next" line says it).
+  const keyFacts: KeyFact[] = [
+    fin(marketCap) && marketCap > 0
+      ? { label: "Company value", value: compactMoney(marketCap, currency), meaning: tierLabel ? `${tierLabel.charAt(0).toUpperCase()}${tierLabel.slice(1).toLowerCase()}` : undefined }
       : null,
-    fin(low52) && fin(high52) && high52 > low52 ? { label: "Past year's range", value: <RangeBar low={low52} high={high52} value={stock.price} className="w-36 sm:w-44" /> } : null,
-    fin(stock.previous_close) && stock.previous_close > 0 ? { label: "Yesterday's close", value: money(stock.previous_close) } : null,
+    fin(pe) && pe > 0
+      ? {
+          label: "Price / earnings",
+          value: `${pe.toFixed(1)}×`,
+          // Cheap or dear for its sector (owner, Nov 30), against the middle P/E of the sector's covered stocks.
+          meaning: peVersusSector(pe, data.sectorPe ?? null),
+          title: "Price over the last four quarters' earnings per share",
+        }
+      : null,
     fin(fundamentals?.beta)
-      ? { label: "Swings vs the market", value: `${fundamentals.beta.toFixed(1)}×`, sub: fundamentals.beta >= 1.3 ? "bigger" : fundamentals.beta <= 0.8 ? "smaller" : "about the same" }
+      ? {
+          label: "Swings vs the market",
+          value: `${fundamentals.beta.toFixed(1)}×`,
+          meaning: fundamentals.beta >= 1.3 ? "Swings more than the market" : fundamentals.beta <= 0.8 ? "Calmer than the market" : "About as much as the market",
+        }
       : null,
     // One yield on the whole page: the annual dividend at the current rate over today's price (lib/stock-header-facts.ts).
     fin(fundamentals?.dividend_yield_pct) && fundamentals.dividend_yield_pct > 0
       ? {
-          label: "Dividend yield",
+          label: "Dividend",
           value: `${fundamentals.dividend_yield_pct.toFixed(2)}%`,
-          sub: fin(fundamentals.annual_dividend) && fundamentals.annual_dividend > 0 ? `${money(fundamentals.annual_dividend)} a year` : undefined,
+          meaning: fin(fundamentals.annual_dividend) && fundamentals.annual_dividend > 0 ? `${money(fundamentals.annual_dividend)} a share a year` : "A year, at today's price",
         }
       : null,
-    earningsLabel && earningsIn != null && earningsIn >= 0
-      ? {
-          label: "Next earnings",
-          value: fmtDate(nextEarnings!.event_date, false),
-          sub: relativeDays(earningsIn),
-        }
+  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const keyRanges = [
+    fin(stock.day_low) && fin(stock.day_high) && stock.day_high > stock.day_low
+      ? { label: "Today", low: stock.day_low, high: stock.day_high, value: fin(stock.price) ? stock.price : null, format: (n: number) => money(n), span: "day" as const }
       : null,
-  ]
-    .filter((item): item is NonNullable<typeof item> => Boolean(item))
-    .slice(0, 8);
+    fin(low52) && fin(high52) && high52 > low52
+      ? { label: "Past year", low: low52, high: high52, value: fin(stock.price) ? stock.price : null, format: (n: number) => money(n), span: "year" as const }
+      : null,
+  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
 
   // ── whether the deeper report will have anything (the sections themselves stream in below) ──
   // From the top's own data (a US stock always has ownership). below.tsx gets the same answer, so a stock whose only
   // sections come from the lower half's reads (news, rivals) shows them with "Changes" on a phone.
   const hasReport = Object.values(sectionAvailability(toSectionData(data, NO_EXTRAS))).some(Boolean);
 
-  const callTone = read?.call ? CALL_TONE[read.call] : null;
   const askStock = askContext("stock", { ticker: stock.ticker });
 
   const ready = readState === "ready" && read ? read : null;
   // A missing or zero quote must not turn into "Infinity% from here".
-  const hasPrice = fin(stock.price) && stock.price > 0;
   // The evidence under the call (each line with its source and date) and the measurable conditions that would change
   // it (lib/call-evidence.ts). Both are open on every stock, for every reader, like the call itself.
   const evidence = ready ? data.callEvidence?.evidence ?? [] : [];
@@ -305,13 +219,17 @@ export function StockReport({
   // "The news behind our call" as rows: the lead and the reasons, one specific fact each, with the story behind it.
   // One concise line each, at most 12 words (judges, ship 85), and the sourced ones only when there are any: a row is
   // stock-specific evidence with its story behind it, not another unsourced sentence.
+  // A reason says a figure or a named event, never a teaser ("The $2B Marvell investment isn't just financial.": owner,
+  // Nov 30, "wtf is this line"): a line with a number that is only a hook, or with no figure and no event, is left out.
+  const concrete = (text: string) =>
+    !TEASER.test(text) && (/\d/.test(text) ? true : /\b(?:beat|missed|raised|cut|launched|signed|bought|sold|agreed|approved|named|reported|won|lost|added|dropped|grew|fell|rose)\b/i.test(text));
   const cutFacts = briefFacts(ready, briefLead, { ticker: stock.ticker, companyName: stock.name ?? "" })
     .map((fact) => ({ ...fact, text: shortFact(fact.text, NEWS_FACT_WORDS) }))
-    .filter((fact) => fact.text);
+    .filter((fact) => fact.text && concrete(fact.text));
   const sourcedFacts = cutFacts.filter((fact) => fact.source);
   const shortFacts = sourcedFacts.length ? sourcedFacts : cutFacts;
   // A brief with no clause short enough still says its lead's first sentence, rather than leave the panel empty.
-  const leadSentence = shortFacts.length ? "" : wholeSentences(briefLead, 1);
+  const leadSentence = shortFacts.length ? "" : [wholeSentences(briefLead, 1)].filter((text) => text && concrete(text))[0] ?? "";
   const newsFacts = leadSentence ? [{ text: leadSentence, source: null }] : shortFacts;
   const changeReason = shortFact(ready?.changed?.reason);
   const callWord = ready?.call ? (CALL_PLAIN[ready.call as keyof typeof CALL_PLAIN] ?? ready.call) : null;
@@ -320,20 +238,6 @@ export function StockReport({
   // today's, in plain words, or, where the plan does not show the price, what the call waits for (./call-line.ts).
   // `meaning` is the heading when there is no call word.
   const meaning = callMeaning(callWord, callAction);
-  const callUnder = ready
-    ? callLine({
-        callWord,
-        callAction,
-        level: own,
-        hidden: data.gate.levels ? null : data.gate.hiddenLevel ?? null,
-        price: hasPrice ? stock.price : null,
-        money: level,
-        plan: data.gate.plan,
-        ticker: stock.ticker,
-        // Whose price it is: today's only when the quote is from today's session (lib/session-label.ts).
-        priceDay: priceSession ? dayPossessive(priceSession.day, today) : null,
-      })
-    : null;
   // The page's one lock, beside the call it unlocks: only the full report is behind it (the call, its reasons and
   // what would change it are open on every stock).
   const showLock = Boolean(ready) && !data.gate.levels;
@@ -345,24 +249,14 @@ export function StockReport({
   // above says what the call is (council, Nov 12: no text-only fact cards). Never a bulleted list (owner, Nov 12).
   const reasonsBlock = ready && evidence.some((line) => line.card) ? <FactCards lines={evidence} label={`Why we say ${callWord ?? "this"}`} /> : null;
 
-  // Under the call: two questions for Ask and one thing to watch (lib/next-steps.ts). Ask and agents cover US stocks.
-  const allSteps =
-    ready && market === "US"
-      ? stockCallSteps({ ticker: stock.ticker, fullRead: data.gate.levels, dayPct, earningsInDays: earningsIn })
-      : null;
-  // One next step under the call (owner rule 1: no stack of identical "… →" lines): the question about today. The
-  // watch link ("Remind me 3 days before earnings", "Tell me when … moves 5%") is gone: "Watch X for me" in the header
-  // (components/agent-recipes) offers the same watches and more, with a replay. "What would change your mind" is
-  // never it: the conditions box answers it.
-  const callSteps: CallSteps | null =
-    allSteps && allSteps.ask.length ? { ask: [allSteps.ask[allSteps.ask.length - 1]!], watch: null } : null;
 
   // Beside the lock, the side column is a little wider (it fills from 17rem up to 1/2.25 of the row) so the lock's
   // words wrap less and its card ends near the call's last line; the strip under it uses the same columns so the
   // checks line up under the lock (owner rule 4: no empty left side beside a tall lock).
-  const sideCols = showLock ? "md:grid-cols-[minmax(0,1.25fr)_minmax(17rem,1fr)]" : "md:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]";
+  // Beside the price and signals, the facts the call rests on (owner, Nov 30: "the right side feels empty").
+  const sideCols = ready && reasonsBlock ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "md:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]";
 
-  const stats = headerStats.length ? <StatGrid items={headerStats} /> : null;
+  const stats = keyFacts.length || keyRanges.length ? <KeyFactTiles facts={keyFacts} ranges={keyRanges} /> : null;
   // On a phone the page below the chart is one part at a time (PhoneSections).
   // Signed out, the lock's "Sign in" is the one next step under the call (owner rule 1): no alerts box beside it,
   // since setting an alert needs the same account. Follow stays (on a phone, in its own part).
@@ -389,7 +283,7 @@ export function StockReport({
                   name leads alone. No "Research ›
                   Technology" trail either; search engines still get the page's BreadcrumbList JSON-LD
                   (components/seo/stock-page-schema.tsx). */}
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-0 items-start gap-3">
                 <StockLogo ticker={stock.ticker} logoUrl={stock.logo_url} market={market} size={ready && callWord ? 40 : 36} eager />
                 <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
                   {/* The stock leads; our call is a chip beside it (owner, Nov 12: "can I have the stock name in focus
@@ -398,31 +292,10 @@ export function StockReport({
                     <span className="min-w-0">{stock.name}</span>
                     <span className="oa-mono text-[15px] font-semibold tracking-normal text-oa-muted-fg sm:text-[16px]">{stock.ticker}</span>
                   </h1>
-                  {ready && callWord ? (
-                    <span
-                      className="inline-flex h-7 items-center self-center rounded-full border px-3 text-[14px] font-semibold"
-                      style={{
-                        color: callTone ? TONE_COLOR[callTone] : "var(--oa-fg)",
-                        borderColor: callTone ? `color-mix(in srgb, ${TONE_COLOR[callTone]} 40%, transparent)` : "var(--oa-border)",
-                        background: callTone ? `color-mix(in srgb, ${TONE_COLOR[callTone]} 10%, transparent)` : "transparent",
-                      }}
-                    >
-                      {callWord}
-                    </span>
-                  ) : null}
-                  {/* A showcase stock shows its whole report to everyone; say so, so nobody takes it for the free plan. */}
-                  {ready && callWord && data.gate.example ? (
-                    <Tag tone="primary" className="!font-sans !text-[12.5px] !normal-case !tracking-normal">
-                      Example, open to everyone
-                    </Tag>
-                  ) : null}
                 </div>
-                {/* Agent recipes on this stock (components/agent-recipes): a quiet action, not a second button. */}
-                {market === "US" ? (
-                  <RecipeEntry subject={`stock:${stock.ticker}`} label={`Watch ${stock.ticker} for me`} short="Watch" className="shrink-0" />
-                ) : null}
-                {/* Follow is a quiet outline: the call is the one coloured thing up here. */}
-                <div className="oa-track-outline hidden shrink-0 sm:block">
+                {/* One action up here, Follow, on every width (owner, Nov 30: "Watch CEG for me" beside "Follow CEG" read
+                    as the same thing twice). A quiet outline: the call is the one coloured thing up here. */}
+                <div className="oa-track-outline shrink-0">
                   <TrackButton
                     ticker={stock.ticker}
                     instrumentId={stock.instrument_id}
@@ -441,7 +314,7 @@ export function StockReport({
                   that says the same instruction with its level, and today's price as the figure under that. The page's
                   one lock sits beside the level line; the reasons and what would change the call are the strip under
                   the header. */}
-              <div className={`mt-2 grid gap-x-6 gap-y-3 md:items-start ${!ready || showLock || callSteps ? sideCols : ""}`}>
+              <div className={`mt-2 grid gap-x-6 gap-y-3 md:items-start ${reasonsBlock ? sideCols : ""}`}>
                 {/* id "call": the briefing and the example check link here. */}
                 <section
                   id={ready ? "call" : undefined}
@@ -456,13 +329,8 @@ export function StockReport({
                   {/* Only when the chart has no line to say it: with the call's own level drawn on the chart ("Buy more
                       below $509"), the header does not repeat it (owner rule 1, judges ship 85). A level the chart does
                       not draw (a buy-more-above, or no chart) keeps its line here. */}
-                  {ready && callWord && callUnder && !(data.chart && zones.length > 0) ? (
-                    <p className="mt-1 max-w-[62ch] text-pretty text-[17px] font-medium leading-6 text-oa-fg">{callUnder.text}</p>
-                  ) : null}
-                  {/* The signals' tally by the call: counts and the top name each side, never a sentence (owner rule 7). */}
-                  {ready && signals ? <div className="mt-2 empty:hidden">{signals}</div> : null}
-                  {/* Today's price, the figure under the call. Without a call it is the heading's neighbour on its own. */}
-                  <div className={ready ? "mt-3" : ""}>
+                  {/* Today's price first; our call sits under it (owner, Nov 30: the call by the name "not the right place"). */}
+                  <div>
                     <p className="flex flex-wrap items-baseline gap-x-2.5">
                       <span className={`${NUM} font-semibold text-oa-fg ${ready ? "text-[26px] leading-8" : "text-[36px] leading-[44px] sm:text-[42px] sm:leading-[48px]"}`}>
                         {money(stock.price)}
@@ -479,56 +347,19 @@ export function StockReport({
                       <ExtendedHoursLine ticker={stock.ticker} market={market} regularAt={stock.captured_at ?? null} premarket={data.premarketQuote} nowIso={nowIso} />
                     </Suspense>
                   </div>
-                  {/* Nothing else under the price (owner, Nov 30): with the lock beside the call, the call's next step
-                      is left out rather than stacked here. */}
+                  {/* No call chip or line here (owner, Nov 30: "remove it all, buy more zones are already in the graph"):
+                      the zones are on the chart, or the chart's notice says how to see them. Under the price, the
+                      signals: a bar, "8 of 11 good", and the reasons each way (./signal-ui.tsx). */}
+                  {ready && signals ? <div className="mt-3 empty:hidden">{signals}</div> : null}
                 </section>
 
-                {/* Beside the call: the page's one lock, or, where nothing is locked, the call's next step, or what would
-                    change the call, so the side is never an empty column (owner rules 4 and 10). Without a call, why
-                    there is none. */}
-                {ready ? (
-                  showLock ? (
-                    <div className="min-w-0">
-                      <LevelsLock
-                        ticker={stock.ticker}
-                        instrumentId={stock.instrument_id}
-                        tracked={data.isTracked}
-                        gate={data.gate}
-                        market={market}
-                        named={callUnder?.gate ?? null}
-                      />
-                    </div>
-                  ) : callSteps ? (
-                    <div className="min-w-0 md:pt-2">
-                      <CallNextSteps ticker={stock.ticker} steps={callSteps} />
-                    </div>
-                  ) : null
-                ) : (
-                  <div className="min-w-0 border-t border-oa-border pt-3 md:border-l md:border-t-0 md:pl-6 md:pt-0">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h2 className="oa-caption">Our call</h2>
-                      {readState === "locked" ? <Tag tone="primary">Pro</Tag> : null}
-                    </div>
-                    {readState === "locked" ? (
-                      <div className="-mx-3.5 -mb-3">
-                        <ProLock compact ticker={stock.ticker} market={market} what={`Our add, hold or trim call on ${stock.ticker} and its price zones are part of Pro.`} />
-                      </div>
-                    ) : (
-                      <p className="mt-1 text-[14px] leading-5 text-oa-muted-fg">
-                        {readState === "held"
-                          ? `No current call on ${stock.ticker}. A fresh one is on the way.`
-                          : readState === "stale"
-                            ? "The last call predates a big price move, so it is hidden. A fresh one is on the way."
-                            : `We have not written a call on ${stock.ticker} yet.`}
-                      </p>
-                    )}
-                  </div>
-                )}
+                {/* Beside the price and signals: the facts the call rests on (owner, Nov 30: "the right side feels
+                    empty"). Nothing in place of a missing call ("why would u even show this"). */}
+                {reasonsBlock ? <div className="min-w-0">{reasonsBlock}</div> : null}
               </div>
             </header>
 
-            {/* Under the header: what the call rests on (each fact with its source and date). Open on every stock. */}
-            {ready && reasonsBlock ? <div className="border-t border-oa-border px-3.5 py-3 sm:px-4">{reasonsBlock}</div> : null}
+
 
             {related}
 
@@ -540,6 +371,12 @@ export function StockReport({
                 zones={zones}
                 currency={currency}
                 defaultRange={data.chart.ranges.some((range) => range.key === "1Y") ? "1Y" : "6M"}
+                notice={
+                  // The zones are hidden for this reader: one small line by the range buttons replaces the lock card.
+                  showLock && market === "US" ? (
+                    <ZonesNotice plan={data.gate.plan} ticker={stock.ticker} instrumentId={stock.instrument_id} tracked={data.isTracked} slotsLeft={data.gate.slotsLeft} />
+                  ) : null
+                }
               />
             ) : (
               <Missing className="border-t border-oa-border">We do not have enough price history for {stock.ticker} to draw a chart yet.</Missing>
@@ -551,134 +388,125 @@ export function StockReport({
         <PhoneSections sections={phoneSections} className="order-1" />
 
         {/* ── follow and alerts: in the page's one column, after the read. No side rail: a rail that ended halfway
-            down the page left an empty column beside the rest (owner rule 4). Follow lives in the header from sm up,
-            so on a phone it sits here, once; Compare is the panel at the foot of the page, once (owner rule 1). ── */}
+            down the page left an empty column beside the rest (owner rule 4). Follow lives in the header on every
+            width; Compare is the panel at the foot of the page, once (owner rule 1). ── */}
         {/* Signed out there are no alerts to set and the one step is the report under the call (judges, ship 50), so no
             second Follow here: the aside only carries the Ask hint and takes no room. */}
-        <aside data-phone-section={anon ? undefined : "alerts"} className={anon ? "hidden" : "order-3 flex min-w-0 flex-col gap-4"}>
-          {anon ? null : (
-          <div className="oa-track-outline flex flex-col gap-2 sm:hidden [&_button]:w-full">
-            <TrackButton
-              ticker={stock.ticker}
-              instrumentId={stock.instrument_id}
-              tier={data.tier}
-              isSubscribed={data.subscribed}
-              isTracked={data.isTracked}
-              untrackedLabel={`+ Follow ${stock.ticker}`}
-              signedOutLabel={`+ Follow ${stock.ticker}`}
-            />
-            <p className="px-1 text-[12.5px] leading-4 text-oa-muted-fg">Stocks you follow show up in your briefing.</p>
-          </div>
-          )}
-          {anon ? null : (
-          <Panel label={`Alerts on ${stock.ticker} by email`}>
-            <AlertControls
-              wide
-              ticker={stock.ticker}
-              instrumentId={stock.instrument_id}
-              currency={currency}
-              currentPrice={stock.price}
-              suggested={suggested}
-              earnings={nextEarnings && earningsLabel && earningsIn != null && earningsIn >= 0 ? { eventDate: nextEarnings.event_date, label: earningsLabel, shortLabel: fmtDate(nextEarnings.event_date, false) } : null}
-            />
-          </Panel>
-          )}
+        <aside className="hidden">
           {/* No Ask link here (owner rule 1): the shell's Ask is the page's one Ask, and this tells it the stock. */}
           {askStock ? <AskPageHint context={formatAskContext(askStock)} /> : null}
         </aside>
 
         {/* ── the latest results, when there are any, then our brief ──── */}
         <div className="order-2 flex min-w-0 flex-col gap-4">
-          <div data-phone-section="view" className="flex min-w-0 flex-col gap-4">
+          {/* Each card carries its own phone section, so the alerts card can share the row below with the read. */}
+          <div className="flex min-w-0 flex-col gap-4">
           {/* Results night: the latest report's figures, move and call for ten days after it (components/results). */}
           {market === "US" ? (
-            <Suspense fallback={null}>
-              <LatestResults ticker={stock.ticker} call={callWord} />
-            </Suspense>
+            <div data-phone-section="view" className="min-w-0 empty:hidden">
+              <Suspense fallback={null}>
+                <LatestResults ticker={stock.ticker} call={callWord} />
+              </Suspense>
+            </div>
           ) : null}
+          {/* One card for what is going on (owner, Nov 30: the read and what changed said similar things twice): the
+              facts our call rests on beside the weeks of what happened, the next report on top (below.tsx). The risk
+              changes moved under the report's tabs; the email box is gone (Follow is the one ask). */}
+          <div data-phone-section="view" className="min-w-0">
           <Panel
             id="read"
-            // The call card above is the one opinion on the page; this panel is the news and the reasons under it.
-            label="The news behind our call"
-            className="scroll-mt-16 lg:scroll-mt-4"
-            meta={
-              ready?.writtenAt ? (
-                <>
-                  {/* "written yesterday, 4:22 PM ET"; on a phone the stamp leads, so it starts with a capital. */}
-                  <span className="max-sm:hidden">written {fmtStamp(ready.writtenAt)}</span>
-                  <span className="sm:hidden">{capitalize(fmtStamp(ready.writtenAt))}</span>
-                  {ready.articleCount ? ` · ${ready.articleCount} articles` : ""}
-                  {ready.sourceCount ? ` · ${ready.sourceCount} sources` : ""}
-                </>
-              ) : undefined
-            }
+            label={`What's happening with ${stock.ticker}`}
+            className="w-full scroll-mt-16 lg:scroll-mt-4"
           >
-            {ready ? (
-              <div>
-                {ready.changed ? (
-                  <div className="flex flex-col gap-2 border-b border-oa-border px-3.5 py-3 sm:px-4">
-                    <p className="flex flex-wrap items-center gap-2">
-                      <Tag tone="primary" className="!font-sans !text-[12.5px] !normal-case !tracking-normal">
-                        {ready.changed.from && callWord
-                          ? `We changed our call from ${CALL_PLAIN[ready.changed.from as keyof typeof CALL_PLAIN] ?? ready.changed.from} to ${callWord}`
-                          : "We changed our call"}
-                      </Tag>
-                    </p>
-                    {changeReason ? <p className="max-w-[66ch] text-pretty text-[14px] leading-5 text-oa-fg">{changeReason}</p> : null}
-                  </div>
+            {/* Stacked, never side by side: the reasons are short and the weeks run long, so columns left a hole. */}
+            <div className="flex min-w-0 flex-col">
+              <div className="min-w-0">
+                {ready ? (
+                  <p className="oa-caption px-3.5 pt-3 sm:px-4">
+                    {callWord ? `Why we say ${callWord}` : "The news behind our call"}
+                    {ready.writtenAt ? <span className="ml-1.5 font-normal normal-case tracking-normal text-oa-muted-fg">{`· ${fmtStamp(ready.writtenAt)}`}</span> : null}
+                  </p>
                 ) : null}
-                {/* No written "what would change our mind" list here, even without measured checks: what would change
-                    the call is only ever the structured check cards (council, Nov 12: no prose fallback). */}
-                {newsFacts.length ? (
+                {ready ? (
                   <div>
-                    {/* One specific fact per row, at most 15 words (owner rule 8); the story behind it is the row's link
-                        and its title, never a source line under it (rule 4). */}
-                    <ul aria-label={`Why we made the call on ${stock.ticker}`} className="flex flex-col">
-                        {newsFacts.map((fact, index) => (
-                          <li key={index} className="border-b border-oa-border last:border-b-0">
-                            {fact.source ? (
-                              <a
-                                href={fact.source.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={fact.source.source ? `${fact.source.source}: ${fact.source.title}` : fact.source.title}
-                                className="block px-3.5 py-2.5 text-pretty text-[14.5px] leading-5 text-oa-fg outline-none transition-colors hover:bg-oa-accent focus-visible:bg-oa-accent sm:px-4"
-                              >
-                                {fact.text}
-                              </a>
-                            ) : (
-                              <p className="px-3.5 py-2.5 text-pretty text-[14.5px] leading-5 text-oa-fg sm:px-4">{fact.text}</p>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
+                    {ready.changed ? (
+                      <div className="flex flex-col gap-2 border-b border-oa-border px-3.5 py-3 sm:px-4">
+                        <p className="flex flex-wrap items-center gap-2">
+                          <Tag tone="primary" className="!font-sans !text-[12.5px] !normal-case !tracking-normal">
+                            {ready.changed.from && callWord
+                              ? `We changed our call from ${CALL_PLAIN[ready.changed.from as keyof typeof CALL_PLAIN] ?? ready.changed.from} to ${callWord}`
+                              : "We changed our call"}
+                          </Tag>
+                        </p>
+                        {changeReason ? <p className="max-w-[66ch] text-pretty text-[14px] leading-5 text-oa-fg">{changeReason}</p> : null}
+                      </div>
+                    ) : null}
+                    {/* No written "what would change our mind" list here, even without measured checks: what would change
+                        the call is only ever the structured check cards (council, Nov 12: no prose fallback). */}
+                    {newsFacts.length ? (
+                      <div>
+                        {/* One specific fact per row, at most 15 words (owner rule 8); the story behind it is the row's link
+                            and its title, never a source line under it (rule 4). */}
+                        <ul aria-label={`Why we made the call on ${stock.ticker}`} className="flex flex-col">
+                            {newsFacts.map((fact, index) => (
+                              <li key={index} className="border-b border-oa-border last:border-b-0">
+                                {fact.source ? (
+                                  <a
+                                    href={fact.source.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={fact.source.source ? `${fact.source.source}: ${fact.source.title}` : fact.source.title}
+                                    className="block px-3.5 py-2.5 text-pretty text-[14.5px] leading-5 text-oa-fg outline-none transition-colors hover:bg-oa-accent focus-visible:bg-oa-accent sm:px-4"
+                                  >
+                                    {fact.text}
+                                  </a>
+                                ) : (
+                                  <p className="px-3.5 py-2.5 text-pretty text-[14.5px] leading-5 text-oa-fg sm:px-4">{fact.text}</p>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                      </div>
+                    ) : null}
+                    {/* Zero-size marker: `read_viewed` once the end of the brief is on screen. */}
+                    <TrackView event="read_viewed" properties={{ ticker: stock.ticker, full_read: data.gate.levels, call: ready.call ?? null }} />
                   </div>
-                ) : null}
-                {/* Zero-size marker: `read_viewed` once the end of the brief is on screen. */}
-                <TrackView event="read_viewed" properties={{ ticker: stock.ticker, full_read: data.gate.levels, call: ready.call ?? null }} />
+                ) : readState === "locked" ? (
+                  <ProLock ticker={stock.ticker} market={market} what={`The written brief on ${stock.ticker}, with the reasons behind the call and what would change it, is part of Pro.`} />
+                ) : readState === "held" ? (
+                  <Missing>
+                    We are holding back the last brief on {stock.ticker}. The article it was written from never loaded properly, so what it says is not about the company. A fresh brief is being prepared and will appear here.
+                  </Missing>
+                ) : readState === "stale" ? (
+                  <Missing>
+                    The last brief was written before a large price change, so we are not showing it. A fresh brief is being prepared and will appear here.
+                  </Missing>
+                ) : (
+                  <div className="px-3.5 py-3.5 sm:px-4">{data.briefFallback ?? <p className="text-[14px] leading-5 text-oa-muted-fg">We have not written a brief on {stock.ticker} yet.</p>}</div>
+                )}
               </div>
-            ) : readState === "locked" ? (
-              <ProLock ticker={stock.ticker} market={market} what={`The written brief on ${stock.ticker}, with the reasons behind the call and what would change it, is part of Pro.`} />
-            ) : readState === "held" ? (
-              <Missing>
-                We are holding back the last brief on {stock.ticker}. The article it was written from never loaded properly, so what it says is not about the company. A fresh brief is being prepared and will appear here.
-              </Missing>
-            ) : readState === "stale" ? (
-              <Missing>
-                The last brief was written before a large price change, so we are not showing it. A fresh brief is being prepared and will appear here.
-              </Missing>
-            ) : (
-              <div className="px-3.5 py-3.5 sm:px-4">{data.briefFallback ?? <p className="text-[14px] leading-5 text-oa-muted-fg">We have not written a brief on {stock.ticker} yet.</p>}</div>
-            )}
+              {changed ? (
+                <div id="changed" className="min-w-0 scroll-mt-16 border-t border-oa-border lg:scroll-mt-4">
+                  {changed}
+                </div>
+              ) : null}
+            </div>
           </Panel>
-          {/* No account needed: this stock's morning email, under the news it is about. Signed out only (the
-              component also hides itself once the browser knows someone is signed in). */}
-          {anon && market === "US" ? <EmailCapture source="stock" ticker={stock.ticker} /> : null}
-          {market === "US" ? (
-            <Suspense fallback={null}>
-              <FilingChanges ticker={stock.ticker} />
-            </Suspense>
-          ) : null}
+          </div>
+          {anon ? null : (
+                <div data-phone-section="alerts" className="min-w-0">
+                  <Panel label={`Alerts on ${stock.ticker} by email`}>
+                    <AlertControls
+                      ticker={stock.ticker}
+                      instrumentId={stock.instrument_id}
+                      currency={currency}
+                      currentPrice={stock.price}
+                      suggested={suggested}
+                      earnings={nextEarnings && earningsLabel && earningsIn != null && earningsIn >= 0 ? { eventDate: nextEarnings.event_date, label: earningsLabel, shortLabel: fmtDate(nextEarnings.event_date, false) } : null}
+                    />
+                  </Panel>
+                </div>
+              )}
           </div>
 
         </div>
@@ -696,11 +524,16 @@ export function StockReport({
             </div>
           ) : null}
 
-          {/* Signed out, the full-report box is the one lock and it names the long report; with no box (an open stock),
-              the link is the way in. */}
-          {market === "US" && (data.gate.plan !== "anon" || data.gate.levels) ? (
+          {/* The long report, with what it holds; signed out it asks to sign in first (gate.tsx ReportUpsell). */}
+          {market === "US" ? (
             <div className="order-4 min-w-0">
-              <LongReportLink ticker={stock.ticker} />
+              <ReportUpsell
+                plan={data.gate.plan}
+                ticker={stock.ticker}
+                href={`/stock/${encodeURIComponent(stock.ticker)}/research`}
+                freePerMonth={limitFor("deep_research", "free")}
+                proPerMonth={limitFor("deep_research", "pro")}
+              />
             </div>
           ) : null}
         </div>

@@ -7,6 +7,8 @@ import type { AskRequest } from "@/components/ask/ask-workspace";
 import { takeAskReopen } from "@/lib/ask-handoff";
 import { ASK_PANEL_ID, askLinkTarget } from "@/lib/ask-link";
 import { usePublicPathname } from "@/lib/use-public-pathname";
+import { useUser } from "@/lib/auth-context";
+import { signInWithGoogle } from "@/lib/sign-in";
 
 /**
  * The Ask panel's always-there part: the chrome's Ask button, and the click
@@ -170,7 +172,7 @@ export function AskPanelHost() {
  * The chrome's Ask button: a row under search in the sidebar, a small pill in the phone's top bar. On /ask it moves
  * the cursor to the page's own box instead.
  */
-export function AskPanelButton({ variant }: { variant: "row" | "pill" }) {
+export function AskPanelButton({ variant }: { variant: "row" | "pill" | "float" }) {
   const pathname = usePublicPathname();
   const expanded = React.useSyncExternalStore(watchPanel, () => panelOpen, () => false);
   const onClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -192,6 +194,7 @@ export function AskPanelButton({ variant }: { variant: "row" | "pill" }) {
       <path d="M8 10h8M8 13h5" />
     </svg>
   );
+  if (variant === "float") return <AskFloat icon={icon} expanded={expanded} />;
   if (variant === "row") {
     return (
       <button
@@ -228,6 +231,49 @@ export function AskPanelButton({ variant }: { variant: "row" | "pill" }) {
     >
       {icon}
       Ask
+    </button>
+  );
+}
+
+/**
+ * Ask as one round button floating at the bottom right of every page (owner, Nov 30: in place of the sidebar row).
+ * Signed out it signs in first, then opens; Free asks its daily few and the panel offers Pro when they run out
+ * (app/api/ask, lib/ask-limits.ts). Hidden on /ask and the agent thread, whose own box is Ask, and while the panel is
+ * open.
+ */
+function AskFloat({ icon, expanded }: { icon: React.ReactNode; expanded: boolean }) {
+  const pathname = usePublicPathname();
+  const { user, loading } = useUser();
+  const [busy, setBusy] = React.useState(false);
+  if (pathname === "/ask" || pathname === "/agent" || expanded) return null;
+  const onClick = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    const opener = event.currentTarget;
+    if (!user && !loading) {
+      setBusy(true);
+      try {
+        await signInWithGoogle({ surface: "paywall" });
+      } catch {
+        // The sign-in sheet reports its own errors.
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    openAskPanel({ opener });
+  };
+  return (
+    <button
+      type="button"
+      data-ask-opener=""
+      onClick={onClick}
+      onMouseEnter={preload}
+      onFocus={preload}
+      disabled={busy}
+      aria-haspopup="dialog"
+      className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-40 inline-flex h-12 items-center gap-2 rounded-full bg-oa-primary px-4 text-[15px] font-semibold text-oa-primary-fg shadow-[0_6px_20px_rgba(40,25,5,0.25)] outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--oa-ring)_60%,transparent)] disabled:opacity-70 lg:bottom-6 lg:right-6"
+    >
+      {icon}
+      {busy ? "Signing in…" : "Ask AI"}
     </button>
   );
 }
