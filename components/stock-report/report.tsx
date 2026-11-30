@@ -21,9 +21,6 @@ import { FactCards } from "./fact-cards";
 import { KeyFactTiles, type KeyFact } from "./key-facts";
 import { PricePanel, type PanelZone } from "./price-panel";
 import { LockIcon, Missing, MoreLink, NUM, Panel, Tag, TONE_COLOR, type Tone } from "./primitives";
-import { PhoneSections } from "./phone-sections";
-import { NO_EXTRAS, toSectionData } from "./section-data";
-import { sectionAvailability } from "./sections";
 import type { ReportData } from "./types";
 import Link from "next/link";
 import { AppLink } from "@/components/oa/app-link";
@@ -196,11 +193,6 @@ export function StockReport({
       : null,
   ].filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-  // ── whether the deeper report will have anything (the sections themselves stream in below) ──
-  // From the top's own data (a US stock always has ownership). below.tsx gets the same answer, so a stock whose only
-  // sections come from the lower half's reads (news, rivals) shows them with "Changes" on a phone.
-  const hasReport = Object.values(sectionAvailability(toSectionData(data, NO_EXTRAS))).some(Boolean);
-
   const askStock = askContext("stock", { ticker: stock.ticker });
 
   const ready = readState === "ready" && read ? read : null;
@@ -254,18 +246,8 @@ export function StockReport({
   const sideCols = ready && reasonsBlock ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "md:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]";
 
   const stats = keyFacts.length || keyRanges.length ? <KeyFactTiles facts={keyFacts} ranges={keyRanges} /> : null;
-  // On a phone the page below the chart is one part at a time (PhoneSections).
-  // Signed out, the lock's "Sign in" is the one next step under the call (owner rule 1): no alerts box beside it,
-  // since setting an alert needs the same account. Follow stays (on a phone, in its own part).
-  const anon = data.gate.plan === "anon";
-  const phoneSections = [
-    // Short enough that all of them fit across a phone, so none is cut at the edge. What changed is in "Our view",
-    // so its rows are on the first screen without tapping a chip (owner rule 2).
-    { id: "view", label: "Our view" },
-    ...(stats ? [{ id: "facts", label: "Facts" }] : []),
-    ...(hasReport ? [{ id: "report", label: "Report" }] : []),
-    // Signed out there are no alerts to set: Follow sits at the foot of the read on a phone, not behind a chip.
-  ];
+  // No phone-only section switcher (owner, Nov 30: "tab inside tab is so bad on mobile"): a phone scrolls the whole
+  // page like a desktop, and the report's own tabs are the only tabs.
 
   return (
     <div data-phone-tab="view" className="mx-auto w-full max-w-[84rem] px-2 pb-10 pt-3 sm:px-6 sm:pt-6 lg:pb-8">
@@ -381,7 +363,6 @@ export function StockReport({
           </Panel>
         </div>
 
-        <PhoneSections sections={phoneSections} className="order-1" />
 
         {/* ── follow and alerts: in the page's one column, after the read. No side rail: a rail that ended halfway
             down the page left an empty column beside the rest (owner rule 4). Follow lives in the header on every

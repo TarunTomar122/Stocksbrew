@@ -225,9 +225,10 @@ export async function StockFamilyLinks({ ticker }: { ticker: string }) {
           <ul className="flex flex-col">
             {open.map((move) => (
               <li key={move.key} className="border-b border-oa-border last:border-b-0">
-                <AppLink href={move.href} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 px-4 py-4 outline-none hover:bg-oa-accent focus-visible:bg-oa-accent sm:grid-cols-[7rem_minmax(0,1fr)]">
-                  <span>
-                    <span className={`${NUM} block text-[22px] font-semibold leading-7`} style={{ color: move.pct >= 0 ? "var(--signal-bullish)" : "var(--signal-bearish)" }}>
+                <AppLink href={move.href} className="grid grid-cols-1 gap-x-4 gap-y-1 px-4 py-4 outline-none hover:bg-oa-accent focus-visible:bg-oa-accent sm:grid-cols-[7rem_minmax(0,1fr)]">
+                  {/* Phone: the move and its day on one line over the headline; wider: a column of their own. */}
+                  <span className="flex items-baseline gap-2 sm:block">
+                    <span className={`${NUM} block text-[20px] font-semibold leading-7 sm:text-[22px]`} style={{ color: move.pct >= 0 ? "var(--signal-bullish)" : "var(--signal-bearish)" }}>
                       {`${move.pct >= 0 ? "+" : "−"}${Math.abs(move.pct).toFixed(1)}%`}
                     </span>
                     <span className="block text-[12.5px] leading-4 text-oa-muted-fg">{move.when}</span>
