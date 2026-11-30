@@ -44,25 +44,34 @@ export function directLines(input: { added: readonly string[]; repeated: readonl
 
 function DirectList({ lines, href }: { lines: DirectLine[]; href: string }) {
   if (lines.length === 0) return null;
+  // Short lines side by side when the card is wide enough (owner, Nov 30), one per column; stacked on a phone.
+  const columns =
+    lines.length >= 3
+      ? "[@container(min-width:44rem)]:grid-cols-3"
+      : lines.length === 2
+        ? "[@container(min-width:30rem)]:grid-cols-2"
+        : "";
   return (
-    <ul aria-label="New risks in its words" className="flex flex-col gap-1.5 border-t border-oa-border pt-3">
-      {lines.map((line) => (
-        <li key={line.heading} className="flex min-w-0 items-start gap-2">
-          <span className={`mt-[3px] ${line.serious ? "text-signal-bearish" : "text-oa-muted-fg"}`}>
-            <Icon name={line.icon} />
-          </span>
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={line.heading}
-            className={`min-w-0 text-pretty rounded text-[14px] leading-5 text-oa-fg hover:underline ${FOCUS}`}
-          >
-            {line.text}
-          </a>
-        </li>
-      ))}
-    </ul>
+    <div className="border-t border-oa-border pt-3 [container-type:inline-size]">
+      <ul aria-label="New risks in its words" className={`grid grid-cols-1 gap-x-6 gap-y-1.5 ${columns}`}>
+        {lines.map((line) => (
+          <li key={line.heading} className="flex min-w-0 items-start gap-2">
+            <span className={`mt-[3px] ${line.serious ? "text-signal-bearish" : "text-oa-muted-fg"}`}>
+              <Icon name={line.icon} />
+            </span>
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={line.heading}
+              className={`min-w-0 text-pretty rounded text-[14px] leading-5 text-oa-fg hover:underline ${FOCUS}`}
+            >
+              {line.text}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
