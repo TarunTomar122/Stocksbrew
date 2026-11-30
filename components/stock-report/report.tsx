@@ -17,7 +17,6 @@ import { packChartRanges, type CallWord, type ChartRange, type PackedChartRanges
 import { AlertControls, type SuggestedAlert } from "./alert-controls";
 import { callLine, callMeaning } from "./call-line";
 import { briefFacts, briefLeadOf, capTier, compactMoney, daysBetween, fin, fmtDate, fmtStamp, levelFormatter, moneyFormatter, relativeDays, shortFact, signedPct } from "./format";
-import { ChangeChecks } from "./change-checks";
 import { ExtendedHoursLine } from "./extended-hours-line";
 import { FactCards } from "./fact-cards";
 import { FilingChanges } from "./filing-changes";
@@ -298,8 +297,6 @@ export function StockReport({
   // The evidence under the call (each line with its source and date) and the measurable conditions that would change
   // it (lib/call-evidence.ts). Both are open on every stock, for every reader, like the call itself.
   const evidence = ready ? data.callEvidence?.evidence ?? [] : [];
-  // The conditions as separate checks, each with its threshold and source; only these are shown (as cards).
-  const checks = ready ? data.callEvidence?.checks ?? [] : [];
   // The brief leads with its own first sentence (what is happening to the company, in plain facts), not the
   // engine's title ("AI growth remains powerful as scrutiny raises the proof required"); the title is the fallback.
   // The lead goes through plainBriefLead (./format.ts): a sentence that only describes the coverage ("Recent coverage is
@@ -340,14 +337,7 @@ export function StockReport({
   // The page's one lock, beside the call it unlocks: only the full report is behind it (the call, its reasons and
   // what would change it are open on every stock).
   const showLock = Boolean(ready) && !data.gate.levels;
-  // What would change it as grouped condition cards (./change-checks.tsx): one group per call it could move to, the
-  // shared report day said once, a short card per condition, and one Sources action for the section.
-  // `wide`: across the strip under the header; otherwise capped at a reading width in the side column.
-  // Defined before the blocks that use it: checksBlock runs while the page renders, before anything declared below it.
-  const checksBlock = (list: NonNullable<typeof checks>, wide: boolean) => <ChangeChecks list={list} today={today} wide={wide} />;
-  // Only measured checks, as cards. Without them the section is not shown: no prose fallback, neither the steady
-  // call's sentence nor the conditions as sentences (council, Nov 12).
-  const changeBox = checks.length ? checksBlock(checks, false) : null;
+  // No "What would change it" cards on the page (owner, Nov 30: "soo confusing to look at"); Ask still answers it.
 
   // What the call rests on, under the header (no "Why:" label over it, owner rule 6): fact cards with a big figure,
   // a short label, one line and bars where two numbers compare (./fact-cards.tsx), each card's source in its hover
@@ -367,11 +357,6 @@ export function StockReport({
   const callSteps: CallSteps | null =
     allSteps && allSteps.ask.length ? { ask: [allSteps.ask[allSteps.ask.length - 1]!], watch: null } : null;
 
-  // What would change the call goes in the strip under the header, unless it is the side column's only content.
-  const stripChange = showLock || callSteps ? (checks.length ? checksBlock(checks, true) : changeBox) : null;
-  // The checks go across the strip under the reasons when there are enough cards to fill it (both ways, or three or
-  // more); one or two cards sit in the column beside the reasons rather than alone across the strip (owner rule 4).
-  const stripStacked = Boolean(stripChange) && (checks.length >= 3 || new Set(checks.map((item) => item.way)).size > 1);
   // Beside the lock, the side column is a little wider (it fills from 17rem up to 1/2.25 of the row) so the lock's
   // words wrap less and its card ends near the call's last line; the strip under it uses the same columns so the
   // checks line up under the lock (owner rule 4: no empty left side beside a tall lock).
@@ -456,7 +441,7 @@ export function StockReport({
                   that says the same instruction with its level, and today's price as the figure under that. The page's
                   one lock sits beside the level line; the reasons and what would change the call are the strip under
                   the header. */}
-              <div className={`mt-2 grid gap-x-6 gap-y-3 md:items-start ${!ready || showLock || callSteps || changeBox ? sideCols : ""}`}>
+              <div className={`mt-2 grid gap-x-6 gap-y-3 md:items-start ${!ready || showLock || callSteps ? sideCols : ""}`}>
                 {/* id "call": the briefing and the example check link here. */}
                 <section
                   id={ready ? "call" : undefined}
@@ -517,8 +502,6 @@ export function StockReport({
                     <div className="min-w-0 md:pt-2">
                       <CallNextSteps ticker={stock.ticker} steps={callSteps} />
                     </div>
-                  ) : changeBox ? (
-                    <div className="min-w-0">{changeBox}</div>
                   ) : null
                 ) : (
                   <div className="min-w-0 border-t border-oa-border pt-3 md:border-l md:border-t-0 md:pl-6 md:pt-0">
@@ -544,20 +527,8 @@ export function StockReport({
               </div>
             </header>
 
-            {/* Under the header: what the call rests on (each fact with its source and date) and what would change it,
-                side by side, so a level never reads as more certain than its reasons. Open on every stock. */}
-            {ready && (reasonsBlock || stripChange) ? (
-              <div
-                className={`grid gap-x-6 gap-y-3 border-t border-oa-border px-3.5 py-3 sm:px-4 md:items-start ${
-                  reasonsBlock && stripChange && !stripStacked ? sideCols : ""
-                }`}
-              >
-                {/* Side by side, each column keeps its own height: a fact card is never padded out to the checks' height
-                    (council, Nov 12). Two fact cards and one check group come out within a line of each other. */}
-                {reasonsBlock ? <div className="min-w-0">{reasonsBlock}</div> : null}
-                {stripChange ? <div className="flex min-w-0 flex-col gap-3">{stripChange}</div> : null}
-              </div>
-            ) : null}
+            {/* Under the header: what the call rests on (each fact with its source and date). Open on every stock. */}
+            {ready && reasonsBlock ? <div className="border-t border-oa-border px-3.5 py-3 sm:px-4">{reasonsBlock}</div> : null}
 
             {related}
 
