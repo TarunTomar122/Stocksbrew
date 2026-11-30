@@ -22,11 +22,10 @@ import { StockRelatedRow } from "@/components/seo/stock-family-links";
 import { StockViewTracker } from "@/components/stock-view-tracker";
 // Split into its own chunk: it only shows for a ticker we do not cover (and carries the animation library).
 import { UnlistedStockShellLazy as UnlistedStockShell } from "@/components/unlisted-stock-shell-lazy";
-import { PriorityPriceNote } from "@/components/priority-stock-modal";
 import { OnDemandResearchRefresh } from "@/components/on-demand-research-refresh";
 import { resolveStockTier } from "@/lib/ai-launch-tier";
 import { getSessionUser } from "@/lib/auth-server";
-import { getInstrument, getMarketMovers, getPriceCoreOverrides } from "@/lib/firestore";
+import { getInstrument } from "@/lib/firestore";
 import {
   getInstrumentViewDoc,
   getStockIntelPro,
@@ -48,7 +47,6 @@ import {
 import { getCurrentMarket } from "@/lib/market";
 import { presumedStockIdentity, samePresumedStock } from "@/lib/stock-page-identity";
 import { sectorSlugForIntel } from "@/lib/sector-slugs";
-import { priceSkipsSession } from "@/lib/market-session";
 import { getRedditContextForTicker, getRedditCues, resolveRedditContextForSymbol } from "@/lib/reddit-cues";
 import type { RedditTickerContext } from "@/lib/reddit-cues-shared";
 import { getNewsForTicker, type NewsArticle } from "@/lib/news";
@@ -196,37 +194,6 @@ async function ReportBelowStream({
 async function SignalStripStream({ signals }: { signals: Promise<StockSignals | null> }) {
   const judged = await signals;
   return judged?.tally ? <SignalStrip tally={judged.tally} /> : null;
-}
-
-/**
- * Whether this stock's price is refreshed less often than the priority set's (a note by the price time says so);
- * never holds up the page. The note says its price updates after each close, so it shows only where that is plainly
- * true: a US stock outside the priority list and the price-core overrides whose price, mid-session, is still from
- * before today's open (lib/market-session.ts `priceSkipsSession`). A stock the hourly batches did pick up says nothing.
- */
-async function PriorityNotice({
-  market,
-  instrumentId,
-  ticker,
-  capturedAt,
-}: {
-  market: "US" | "IN";
-  instrumentId: string;
-  ticker: string;
-  capturedAt: string | null | undefined;
-}) {
-  if (market !== "US" || !priceSkipsSession(capturedAt)) return null;
-  const [marketMovers, priceCoreOverrides] = await Promise.all([
-    getMarketMovers(market).catch(() => null),
-    getPriceCoreOverrides(market).catch(() => null),
-  ]);
-  // Either lookup failing is no evidence: the note is only said when both lists were read.
-  if (!marketMovers || !priceCoreOverrides) return null;
-  const priorityIds = marketMovers.priority_instrument_ids ?? [];
-  const inPriorityCohort = priorityIds.includes(instrumentId);
-  const inExtendedOverrides = priceCoreOverrides.includes(instrumentId);
-  const open = priorityIds.length > 0 && !(inPriorityCohort || inExtendedOverrides);
-  return <PriorityPriceNote open={open} instrumentId={instrumentId} ticker={ticker} />;
 }
 
 /**
@@ -905,11 +872,6 @@ export async function StockPageStream({ params }: Props) {
       <OnDemandResearchRefresh status={resolvedOnDemandStatus} />
       <StockReport
         data={data}
-        priceNote={
-          <Suspense fallback={null}>
-            <PriorityNotice market={market} instrumentId={displayStock.instrument_id} ticker={displayStock.ticker} capturedAt={displayStock.captured_at} />
-          </Suspense>
-        }
         signals={
           data.readState === "ready" ? (
             <Suspense fallback={null}>

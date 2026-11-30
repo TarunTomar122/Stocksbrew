@@ -2,7 +2,6 @@ import { Suspense, type ReactNode } from "react";
 import { todayET } from "@/lib/calendar-shared";
 
 import { EmailCapture } from "@/components/email-capture";
-import { MarketStatusInline } from "@/components/market-status";
 import { RangeBar } from "@/components/oa/kit";
 import { CALL_PLAIN, countWord, plainAction, wholeSentences } from "@/lib/plain-copy";
 import { CoverButton, LockCard } from "@/components/oa/gate";
@@ -17,7 +16,8 @@ import { packChartRanges, type CallWord, type ChartRange, type PackedChartRanges
 
 import { AlertControls, type SuggestedAlert } from "./alert-controls";
 import { callLine, callMeaning } from "./call-line";
-import { briefFacts, briefLeadOf, capTier, compactMoney, daysBetween, fin, fmtDate, fmtStamp, levelFormatter, moneyFormatter, priceStamp, relativeDays, shortFact, signedPct } from "./format";import { ChangeChecks } from "./change-checks";
+import { briefFacts, briefLeadOf, capTier, compactMoney, daysBetween, fin, fmtDate, fmtStamp, levelFormatter, moneyFormatter, relativeDays, shortFact, signedPct } from "./format";
+import { ChangeChecks } from "./change-checks";
 import { ExtendedHoursLine } from "./extended-hours-line";
 import { FactCards } from "./fact-cards";
 import { FilingChanges } from "./filing-changes";
@@ -191,11 +191,8 @@ export function StockReport({
   related,
   below,
   signals,
-  priceNote,
 }: {
   data: ReportData;
-  /** A quiet note beside the price time, streamed in (components/priority-stock-modal.tsx: a price updated only after the close). */
-  priceNote?: ReactNode;
   /** The good and watch tally (./signal-ui.tsx `SignalStrip`), streamed in once every section it counts has loaded. */
   signals?: ReactNode;
   /** Links to the stock's sector, rivals, insiders and earnings pages, streamed in under the head. */
@@ -404,7 +401,7 @@ export function StockReport({
             <header className="px-3.5 pb-3 pt-3 sm:px-4 sm:pt-3.5">
               {/* One line on top (owner rule 6: no small label over a big heading): the call word large, the company
                   beside it at reading size, so the name never sits as a caption over the call. Without a call the
-                  name leads alone. The exchange, sector and size line sits under the call's dates. No "Research ›
+                  name leads alone. No "Research ›
                   Technology" trail either; search engines still get the page's BreadcrumbList JSON-LD
                   (components/seo/stock-page-schema.tsx). */}
               <div className="flex min-w-0 items-center gap-3">
@@ -491,26 +488,14 @@ export function StockReport({
                         </span>
                       ) : null}
                     </p>
-                    {/* After hours or pre-market, one line under the regular price, never mixed into it (its own read). */}
+                    {/* After hours or pre-market, the one line under the price (owner, Nov 30: no price time, market
+                        clock or exchange line stacked under it). */}
                     <Suspense fallback={null}>
                       <ExtendedHoursLine ticker={stock.ticker} market={market} regularAt={stock.captured_at ?? null} premarket={data.premarketQuote} nowIso={nowIso} />
                     </Suspense>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                      {/* Two clocks on one card read as a contradiction; each says what it is the time of. */}
-                      {stock.captured_at ? <p className="text-[12px] leading-4 text-oa-muted-fg">{priceStamp(stock.captured_at)}</p> : null}
-                      <MarketStatusInline nowIso={nowIso} surface="stock" />
-                      {priceNote}
-                    </div>
                   </div>
-                  {/* How long the call has stood and when we last looked at it again, quiet under the price. */}
-                  {ready && callWord && subline ? <p className="mt-0.5 text-pretty text-[12.5px] leading-[18px] text-oa-muted-fg">{subline}</p> : null}
-                  {/* With the lock beside the call, the call's next step sits under the price, so the call's side of the
-                      header is not left short beside the taller lock. */}
-                  {callSteps && showLock ? (
-                    <div className="mt-2.5">
-                      <CallNextSteps ticker={stock.ticker} steps={callSteps} />
-                    </div>
-                  ) : null}
+                  {/* Nothing else under the price (owner, Nov 30): with the lock beside the call, the call's next step
+                      is left out rather than stacked here. */}
                 </section>
 
                 {/* Beside the call: the page's one lock, or, where nothing is locked, the call's next step, or what would

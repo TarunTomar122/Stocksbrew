@@ -100,7 +100,7 @@ export function marketStatusStateLabel(session: MarketSessionState): string {
 }
 
 /**
- * The stock and fund header's session words, beside the price's own time ("Price at 3:59 PM ET"). Each says the
+ * The fund header's session words, beside the price's own time ("Price at 3:59 PM ET"). Each says the
  * state now and counts to the next change that matters: while open, to the close, when after hours starts; after
  * the close, to the next open, said as the market's open so "After hours" is never read as the thing that opens.
  */
