@@ -13,7 +13,7 @@ import { capitalize } from "@/lib/day-words";
 import { sessionLabel } from "@/lib/session-label";
 import { packChartRanges, type CallWord, type ChartRange, type PackedChartRanges } from "@/lib/stock-chart";
 
-import { AlertControls, type SuggestedAlert } from "./alert-controls";
+import type { SuggestedAlert } from "./alert-controls";
 import { callMeaning } from "./call-line";
 import { briefFacts, briefLeadOf, capTier, compactMoney, daysBetween, fin, fmtDate, fmtStamp, levelFormatter, moneyFormatter, shortFact, signedPct } from "./format";
 import { ExtendedHoursLine } from "./extended-hours-line";
@@ -150,9 +150,6 @@ export function StockReport({
 
   const nextEarnings = data.earnings.next;
   const earningsIn = nextEarnings ? daysBetween(today, nextEarnings.event_date) : null;
-  const earningsLabel = nextEarnings
-    ? `${fmtDate(nextEarnings.event_date, false)}${nextEarnings.time === "bmo" ? " before open" : nextEarnings.time === "amc" ? " after close" : ""}`
-    : null;
 
   // ── header stats ──────────────────────────────────────────────────────────
   const pe = fundamentals?.pe_ttm ?? facts?.quick_stats?.pe_ttm ?? null;
@@ -268,7 +265,6 @@ export function StockReport({
     ...(stats ? [{ id: "facts", label: "Facts" }] : []),
     ...(hasReport ? [{ id: "report", label: "Report" }] : []),
     // Signed out there are no alerts to set: Follow sits at the foot of the read on a phone, not behind a chip.
-    ...(anon ? [] : [{ id: "alerts", label: "Alerts" }]),
   ];
 
   return (
@@ -493,20 +489,6 @@ export function StockReport({
             </div>
           </Panel>
           </div>
-          {anon ? null : (
-                <div data-phone-section="alerts" className="min-w-0">
-                  <Panel label={`Alerts on ${stock.ticker} by email`}>
-                    <AlertControls
-                      ticker={stock.ticker}
-                      instrumentId={stock.instrument_id}
-                      currency={currency}
-                      currentPrice={stock.price}
-                      suggested={suggested}
-                      earnings={nextEarnings && earningsLabel && earningsIn != null && earningsIn >= 0 ? { eventDate: nextEarnings.event_date, label: earningsLabel, shortLabel: fmtDate(nextEarnings.event_date, false) } : null}
-                    />
-                  </Panel>
-                </div>
-              )}
           </div>
 
         </div>
