@@ -67,6 +67,8 @@ const nextConfig = {
       { source: "/sector/consumer-cyclical", destination: "/sectors/consumer-discretionary", permanent: true },
       { source: "/sector/auto", destination: "/sectors/consumer-discretionary", permanent: true },
       { source: "/sector/consumer-defensive", destination: "/sectors/consumer-staples", permanent: true },
+      // India's old "FMCG" sector is consumer staples (Search Console soft 404 when it went to the hub, Nov 30).
+      { source: "/sector/fmcg", destination: "/sectors/consumer-staples", permanent: true },
       { source: "/sector", destination: "/sectors", permanent: true },
       { source: "/sector/:slug", destination: "/sectors", permanent: true },
       { source: "/heat", destination: "/heatmap", permanent: true },

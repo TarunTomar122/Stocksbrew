@@ -7,6 +7,8 @@ import { SITEMAP_FAMILIES, SITE_BASE } from "@/lib/seo/sitemap-families";
 // and PerplexityBot). /icon.svg is served as /icon.svg?<hash>: allowed so search results keep the favicon.
 // A listed view is one key only: ?sector=x&sort=y is refused (403) by the guard, so it is closed here too, by a rule
 // longer than the Allow it overrides (Nov 28: Google found the screener's sort links and got 403s).
+// A shared link to the home page (/?ref=fazier, /?utm_source=..) is the home page: open, so Google reads its canonical
+// instead of indexing the address blind (Search Console "indexed, though blocked by robots.txt", Nov 24).
 // Each family file too, not only the index: by Nov 26 Google had read just 6 of the 17 through it.
 const FAMILY_SITEMAPS = SITEMAP_FAMILIES.map((family) => `Sitemap: ${SITE_BASE}/sitemaps/${family}.xml`).join("\n");
 
@@ -20,6 +22,8 @@ Allow: /screener?preset=
 Allow: /screener?sector=
 Disallow: /screener?preset=*&
 Disallow: /screener?sector=*&
+Allow: /?ref=
+Allow: /?utm_
 Allow: /icon.svg
 Allow: /apple-icon
 Allow: /api/v1/openapi.json

@@ -387,7 +387,7 @@ describe("robots.txt", () => {
   it("keeps pages, listed views, the favicon and share images open, and filter views closed", async () => {
     const body = await robotsTxt().text();
     for (const agent of ["Googlebot", "GPTBot"]) {
-      for (const url of ["/stock/NVDA", "/calendar?type=ipo", "/screener?tab=sectors", "/screener?sector=technology", "/icon.svg?abc123", "/api/og/stock/X?v=4&d=2026-11-13", "/calendar/earnings/NU"]) {
+      for (const url of ["/stock/NVDA", "/calendar?type=ipo", "/screener?tab=sectors", "/screener?sector=technology", "/icon.svg?abc123", "/api/og/stock/X?v=4&d=2026-11-13", "/calendar/earnings/NU", "/?ref=fazier", "/?utm_source=scrolllaunch&utm_medium=feed"]) {
         expect(robotsAllows(body, agent, url), `${agent} ${url}`).toBe(true);
       }
       for (const url of ["/news?ticker=NU&topic=product", "/calendar?day=2030-07-18&view=list", "/calendar?type=ipo&w=2026-11-17", "/screener?sector=communication-services&sort=price.desc", "/screener?preset=value&sort=symbol.asc", "/api/watchlist", "/admin"]) {
