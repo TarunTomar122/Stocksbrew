@@ -390,7 +390,7 @@ describe("robots.txt", () => {
       for (const url of ["/stock/NVDA", "/calendar?type=ipo", "/screener?tab=sectors", "/screener?sector=technology", "/icon.svg?abc123", "/api/og/stock/X?v=4&d=2026-11-13", "/calendar/earnings/NU"]) {
         expect(robotsAllows(body, agent, url), `${agent} ${url}`).toBe(true);
       }
-      for (const url of ["/news?ticker=NU&topic=product", "/calendar?day=2030-07-18&view=list", "/calendar?type=ipo&w=2026-11-17", "/api/watchlist", "/admin"]) {
+      for (const url of ["/news?ticker=NU&topic=product", "/calendar?day=2030-07-18&view=list", "/calendar?type=ipo&w=2026-11-17", "/screener?sector=communication-services&sort=price.desc", "/screener?preset=value&sort=symbol.asc", "/api/watchlist", "/admin"]) {
         expect(robotsAllows(body, agent, url), `${agent} ${url}`).toBe(false);
       }
     }

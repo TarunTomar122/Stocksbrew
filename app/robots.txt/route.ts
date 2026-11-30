@@ -5,6 +5,8 @@ import { SITEMAP_FAMILIES, SITE_BASE } from "@/lib/seo/sitemap-families";
 // on the pages themselves, plus the filter views with a page of their own (lib/crawler-guard.ts LISTED_FILTER_VIEWS).
 // middleware.ts enforces the same for crawlers that ignore this file, and rate-limits the rest (Nov 14 outage: GPTBot
 // and PerplexityBot). /icon.svg is served as /icon.svg?<hash>: allowed so search results keep the favicon.
+// A listed view is one key only: ?sector=x&sort=y is refused (403) by the guard, so it is closed here too, by a rule
+// longer than the Allow it overrides (Nov 28: Google found the screener's sort links and got 403s).
 // Each family file too, not only the index: by Nov 26 Google had read just 6 of the 17 through it.
 const FAMILY_SITEMAPS = SITEMAP_FAMILIES.map((family) => `Sitemap: ${SITE_BASE}/sitemaps/${family}.xml`).join("\n");
 
@@ -16,6 +18,8 @@ Allow: /calendar?type=dividend$
 Allow: /screener?tab=sectors$
 Allow: /screener?preset=
 Allow: /screener?sector=
+Disallow: /screener?preset=*&
+Disallow: /screener?sector=*&
 Allow: /icon.svg
 Allow: /apple-icon
 Allow: /api/v1/openapi.json
