@@ -86,7 +86,8 @@ export function SectionTabs({ sections, renderPanel }: { sections: Tab[]; render
         aria-label="Report sections"
         className="sticky top-[101px] z-20 -mx-2 md:top-[52px] md:z-30 border-b border-oa-border bg-[color-mix(in_srgb,var(--oa-page)_92%,transparent)] backdrop-blur-xl sm:-mx-6 lg:top-0 lg:mx-0"
       >
-        <div ref={strip} role="tablist" className="oa-scroll-fade flex gap-0.5 overflow-x-auto px-2 [scrollbar-width:none] sm:px-6 lg:px-0 [&::-webkit-scrollbar]:hidden">
+        {/* Pills in a tray with an icon each, the way the chart's range buttons read (owner, Nov 30: "easy to miss"). */}
+        <div ref={strip} role="tablist" className="oa-scroll-fade flex gap-1 overflow-x-auto px-2 py-2 [scrollbar-width:none] sm:px-6 lg:px-0 [&::-webkit-scrollbar]:hidden">
           {sections.map((section) => {
             const current = section.id === active;
             return (
@@ -101,17 +102,16 @@ export function SectionTabs({ sections, renderPanel }: { sections: Tab[]; render
                   event.preventDefault();
                   choose(section.id);
                 }}
-                className={`relative flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[14px] font-medium outline-none transition-colors focus-visible:bg-oa-accent ${
-                  current ? "text-oa-fg" : "text-oa-muted-fg hover:text-oa-fg"
+                className={`relative flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[14px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--oa-ring)_60%,transparent)] ${
+                  current
+                    ? "border-oa-fg bg-oa-fg text-oa-bg"
+                    : "border-oa-border bg-oa-card text-oa-fg hover:border-oa-fg/40"
                 }`}
               >
+                <TabIcon id={section.id} />
                 {section.label}
-                {section.count ? <span className="oa-mono text-[11px] text-oa-muted-fg">{section.count}</span> : null}
+                {section.count ? <span className="oa-mono text-[11px] opacity-70">{section.count}</span> : null}
                 {section.mark ?? null}
-                <span
-                  aria-hidden="true"
-                  className={`absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-oa-primary transition-opacity ${current ? "opacity-100" : "opacity-0"}`}
-                />
               </a>
             );
           })}
@@ -123,5 +123,29 @@ export function SectionTabs({ sections, renderPanel }: { sections: Tab[]; render
         </div>
       ))}
     </div>
+  );
+}
+
+/** A small icon per report tab, so the bar reads as a set of places at a glance. */
+const TAB_ICON_PATHS: Record<string, string[]> = {
+  overview: ["M4 13h6V4H4zM14 20h6v-9h-6zM14 4h6v4h-6zM4 20h6v-4H4z"],
+  technicals: ["M3 17l5-5 4 4 8-8", "M15 8h5v5"],
+  financials: ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
+  valuation: ["M12 3v18", "M7 21h10", "M4 7h16", "m6 7-3 7a3 3 0 0 0 6 0L6 7Z", "m18 7-3 7a3 3 0 0 0 6 0l-3-7Z"],
+  earnings: ["M4 5h16v15H4z", "M4 9h16", "M8 3v4M16 3v4"],
+  ownership: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.5a3.5 3.5 0 0 1 0 6.5", "M18 14a6.5 6.5 0 0 1 3.5 6"],
+  news: ["M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z", "M9 8h5M9 12h5M9 16h3"],
+  peers: ["M8 7h12M8 7l3-3M8 7l3 3", "M16 17H4m12 0-3-3m3 3-3 3"],
+};
+
+function TabIcon({ id }: { id: string }) {
+  const paths = TAB_ICON_PATHS[id];
+  if (!paths) return null;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="size-4 shrink-0">
+      {paths.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
   );
 }

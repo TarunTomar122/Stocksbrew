@@ -94,8 +94,9 @@ export function ReportSection({
 }) {
   return (
     <section id={id} data-report-section={id} aria-labelledby={`${id}-title`} className="scroll-mt-[6.5rem] lg:scroll-mt-14">
-      <header className="mb-2.5 flex flex-col gap-1 px-2 sm:px-0">
-        <h2 id={`${id}-title`} className="text-[19px] font-medium leading-7 tracking-tight text-oa-fg">
+      {/* The tab above already names the section (owner, Nov 30: "remove duplicated"): the heading is for screen readers. */}
+      <header className={`flex flex-col gap-1 px-2 sm:px-0 ${lede ? "mb-2.5" : ""}`}>
+        <h2 id={`${id}-title`} className="sr-only">
           {title ?? SECTION_LABELS[id]}
         </h2>
         {lede ? <p className="max-w-[62ch] text-pretty text-[15px] leading-6 text-oa-muted-fg">{lede}</p> : null}
