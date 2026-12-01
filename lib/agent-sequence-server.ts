@@ -25,6 +25,7 @@ import { BENCHMARK_SYMBOL, EXAMPLE_STOCK_TICKERS } from "@/lib/portfolio-data";
 import { candidates, latestPrice, type ProposalInputs, type ProposalStock } from "@/lib/proposals";
 import { readQuotes } from "@/lib/proposals-server";
 import { resultsFor } from "@/lib/results/server";
+import { noteDegradedRender } from "@/lib/next-render";
 import { getRecentDailySeries } from "@/lib/screener-series";
 import { isFeaturedStockTicker } from "@/lib/seo/stock-pages";
 import { sharedCache } from "@/lib/shared-cache";
@@ -236,11 +237,14 @@ export const loadLandingAgent = cache(async (): Promise<LandingAgent> => {
   const slow = new Promise<LandingAgent>((resolve) => {
     timer = setTimeout(() => {
       console.warn(`[landing-agent] took longer than ${SEQUENCE_TIMEOUT_MS}ms; showing the landing without it`);
+      // The cached home page built without the section is kept for seconds, not a minute (lib/next-render.ts).
+      noteDegradedRender();
       resolve(empty);
     }, SEQUENCE_TIMEOUT_MS);
   });
   const done = cachedLanding(agentMarketDay(new Date())).catch((error) => {
     console.warn("[landing-agent] failed:", error instanceof Error ? error.message : error);
+    noteDegradedRender();
     return empty;
   });
   return Promise.race([done, slow]).finally(() => clearTimeout(timer));

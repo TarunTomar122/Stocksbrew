@@ -26,6 +26,7 @@ import {
   type ReplayCard,
   type ThesisCard,
 } from "@/lib/landing-agent-watch";
+import { noteDegradedRender } from "@/lib/next-render";
 import { EXAMPLE_STOCK_TICKERS, loadExamplePortfolio } from "@/lib/portfolio-data";
 import { loadExampleAgentsSource } from "@/lib/portfolio-home/example-check-server";
 import { sharedCache } from "@/lib/shared-cache";
@@ -101,11 +102,17 @@ const loadReplay = sharedCache(
   { revalidate: REVALIDATE_SECONDS },
 );
 
-/** The work, or undefined past `ms` or on a failed read (logged). The work itself keeps running to fill the cache. */
+/**
+ * The work, or undefined past `ms` or on a failed read (logged). The work itself keeps running to fill the cache. A
+ * card left out marks the render degraded, so the home page's cached copy built without it is kept for seconds, not
+ * its usual minute: the rebuild right after each prices or briefs refresh (app/api/revalidate) starts with these
+ * caches dropped.
+ */
 function within<T>(work: Promise<T>, ms: number, name: string): Promise<T | undefined> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       console.warn(`[agent-watch] ${name} took longer than ${ms}ms; left out`);
+      noteDegradedRender();
       resolve(undefined);
     }, ms);
     work.then(
@@ -116,6 +123,7 @@ function within<T>(work: Promise<T>, ms: number, name: string): Promise<T | unde
       (error) => {
         clearTimeout(timer);
         console.warn(`[agent-watch] ${name} failed:`, error instanceof Error ? error.message : "unknown error");
+        noteDegradedRender();
         resolve(undefined);
       },
     );

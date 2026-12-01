@@ -214,6 +214,39 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-01 07:00 UTC: daily health check
+- Ops health: 289 runs, 224 green, 65 warn, 0 red, 0 alert emails. Warns: System disk 47 runs (7.5-8.3 GB free until
+  10:50 Nov 30, 8.7 GB now, no longer falling); LocalDB backup 8 runs (10:40-11:15, see below); Home page 9 and Stock
+  page 3 overnight (2.4-5.9 s), but Caddy served every one of those probes in 1-4 ms: the time is the probe's own trip
+  out through Cloudflare and back, not the app; Response time 3 runs (22:45-22:55 p95 3.6-4.3 s).
+- LocalDB backup Nov 30 took 2 h 50 min instead of ~7: root had 8.0 GB free, under the copy's need (4.8 GB + 1.2 GB
+  WAL reserve + 2 GB spare), so it staged on sdb and quick_check crawled there (9,741 s, it was ~4 min on the fast
+  disk). The archive is good (735 MB, read back and matched). Today's run should stage on the fast disk again (8.7 GB
+  free, needs ~8.0); it will slip back to slow whenever root drops under that. Not changed: the fix is room on root.
+- Landing: every prices/briefs refresh drops the home page's data caches (revalidatePath("/") takes every
+  unstable_cache read during that render with it) and rebuilds it at once, so the example cards (2 s each) and the
+  agent section (3 s) time out and the copy is stored without them; ~40 times a day. That copy was kept its full
+  minute because neither loader called noteDegradedRender (the portfolio-home loaders already did). Fix:
+  lib/landing-agent-watch-server.ts `within` and lib/agent-sequence-server.ts `loadLandingAgent` mark the render
+  degraded on a timeout or a failed read, so the next visitor after 10 s gets the full page; tests added (not for
+  loadLandingAgent). Seen by the quality pass, left: noteDegradedRender called from inside a sharedCache loader
+  (lib/local-firestore.ts on a 5xx) changes only unstable_cache's copy of the store, so it never shortens the page.
+- Unattended upgrades 06:22 and 06:24 today (libexpat, libsqlite3, libsasl2, ca-certificates) restarted
+  tikrr-localdb twice and SIGTERMed one tikrr-agentdata-hourly run, which ran again and finished at 06:24. Expected
+  needrestart behaviour; interpscan still 0. LocalDB has logged no errors since; the only tracebacks in 24 h were
+  BrokenPipe/ConnectionReset at 13:30 Nov 30 (a web restart, old server code).
+- Traffic: 28.4k requests, 0 5xx, 14 slow (>5 s, 0.05%), 2.7k 403, 773 429. Crawlers: meta-webindexer 8.7k (08:00-13:00,
+  p50 0.15 s; 970 of its 1.2k 403s were /backtest?t=A:1,B:1 pair views, refused cheaply), Perplexity 1.3k,
+  meta-externalagent 1.2k, ShapBot 1.1k, KeenableBot 0.6k (new: /insiders/T and /calendar/earnings/T, half 301s),
+  Linkup 0.5k, Google 0.4k, Bing 0.4k, Amazon 0.3k. No new endless URL shape. Slow ones: /portfolio/memo cold renders
+  (7-12 s, 3 of them), a few stock and compare pages.
+- Web: 4068c803 live since 17:08 Nov 30, 0 restarts, no OOM, 509/629 MB. Box: memory pressure avg300 0.06%, swap full
+  (Firecrawl), load ~0.7, sdb 57%. Failed units: only dnsmasq (not ours). All tikrr timers ran, no freshness warns.
+- Not run: the full vitest suite has 16 files failing the same way on an unchanged checkout (no Firebase credentials
+  in a worktree, plus copy drift in lib/stock-read and lib/word-budget tests); the changed files' tests pass.
+- Open for the owner: root disk (8.7 GB free; the backup needs ~8.0 GB of it to stay fast); backend/.cache in
+  /opt/tikrr is 1.3 GB and wrote ~0.8 GB last week with no pruning (SEC, 13F, price caches); xrdp still open.
+
 ### 2026-11-30 07:00 UTC: daily health check
 - Ops health: 289 runs, 35 green, 254 warn, 0 red, 0 alert emails. Warns: System disk 254 runs from 09:55 Nov 29 on
   (8.6 GB free then, 7.6 GB now, losing ~1 GB a day); Response time 7 runs (07:40-07:50 p95 6.4 s, a PerplexityBot
