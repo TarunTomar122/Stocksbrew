@@ -15,6 +15,11 @@
  */
 export {};
 
+/** At most this many failed stocks get a second try; more than that and the store itself is in trouble. */
+const MAX_RETRIES = 20;
+/** How long the retry pass waits for a busy store to settle. */
+const RETRY_PAUSE_MS = 45_000;
+
 function flag(name: string): string | null {
   const hit = process.argv.find((arg) => arg.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : null;
@@ -50,6 +55,26 @@ async function main() {
   const perPart = new Map<string, number>();
   const started = Date.now();
 
+  const retry: Array<{ item: (typeof queue)[number]; error: unknown }> = [];
+
+  async function buildOne(stock: (typeof queue)[number][0], parts: (typeof queue)[number][1]) {
+    const built = await buildStockParts(stock, parts);
+    const names = Object.keys(built.parts);
+    const bytes = dry ? JSON.stringify(built.parts).length : await writeStockParts(built.id, built.instrumentId, built.parts);
+    for (const name of names) perPart.set(name, (perPart.get(name) ?? 0) + 1);
+    counts.built += 1;
+    counts.parts += names.length;
+    counts.bytes += bytes;
+    counts.maxBytes = Math.max(counts.maxBytes, bytes);
+  }
+
+  function noteFailure(error: unknown) {
+    counts.failed += 1;
+    // The message only, and no ticker: a request body could name a document.
+    if (counts.failed <= 5) console.error("[serve-docs] a stock failed:", error instanceof Error ? error.message.slice(0, 160) : "unknown error");
+  }
+
+  // First pass: a stock that fails waits in `retry`. Past the budget, a stock is left for the next run.
   async function worker() {
     for (;;) {
       const next = queue.shift();
@@ -58,28 +83,42 @@ async function main() {
         counts.skippedBudget += 1;
         continue;
       }
-      const [stock, parts] = next;
       try {
-        const built = await buildStockParts(stock, parts);
-        const names = Object.keys(built.parts);
-        for (const name of names) perPart.set(name, (perPart.get(name) ?? 0) + 1);
-        const bytes = dry ? JSON.stringify(built.parts).length : await writeStockParts(built.id, built.instrumentId, built.parts);
-        counts.built += 1;
-        counts.parts += names.length;
-        counts.bytes += bytes;
-        counts.maxBytes = Math.max(counts.maxBytes, bytes);
+        await buildOne(next[0], next[1]);
       } catch (error) {
-        counts.failed += 1;
-        // The message only, and no ticker: a request body could name a document.
-        if (counts.failed <= 5) console.error("[serve-docs] a stock failed:", error instanceof Error ? error.message.slice(0, 160) : "unknown error");
+        retry.push({ item: next, error });
       }
     }
   }
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  // A stock that failed gets one more try after a short pause: a read that timed out while the store was busy (the
+  // nightly backup's copy, Dec 1) usually works a little later, and one blip should not turn the timer red. Many
+  // failures point at the store itself, so they count as failed without a retry. A retry the budget leaves no time
+  // for is left for the next run, like any stock the first pass did not reach.
+  const tooMany = retry.length > MAX_RETRIES;
+  let retried = 0;
+  if (retry.length && !tooMany && Date.now() + RETRY_PAUSE_MS < deadline) await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
+  for (const { item, error: firstError } of retry) {
+    if (tooMany) {
+      noteFailure(firstError);
+      continue;
+    }
+    if (Date.now() > deadline) {
+      counts.skippedBudget += 1;
+      continue;
+    }
+    retried += 1;
+    try {
+      await buildOne(item[0], item[1]);
+    } catch (error) {
+      noteFailure(error);
+    }
+  }
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const partsLine = [...perPart.entries()].sort().map(([name, n]) => `${name}=${n}`).join(" ");
   console.log(
-    `[serve-docs] ${dry ? "dry run, nothing written; " : ""}${counts.stocks} stocks, ${counts.planned} needed work, ${counts.built} built, ${counts.failed} failed, ${counts.skippedBudget} left for the next run; ${counts.parts} parts (${partsLine || "none"}); ${(counts.bytes / 1024).toFixed(0)} KB written, largest ${(counts.maxBytes / 1024).toFixed(1)} KB; ${seconds}s`,
+    `[serve-docs] ${dry ? "dry run, nothing written; " : ""}${counts.stocks} stocks, ${counts.planned} needed work, ${counts.built} built, ${counts.failed} failed${tooMany ? " (too many to retry)" : retried ? ` (${retried} retried)` : ""}, ${counts.skippedBudget} left for the next run; ${counts.parts} parts (${partsLine || "none"}); ${(counts.bytes / 1024).toFixed(0)} KB written, largest ${(counts.maxBytes / 1024).toFixed(1)} KB; ${seconds}s`,
   );
   // Any failure shows red on the timer; the stocks that failed keep their old parts, which prove themselves or not.
   if (counts.failed > 0) process.exitCode = 1;

@@ -81,7 +81,7 @@ function fallbackColor(ticker: string): string {
  * The fallback as a PNG: Gmail and Outlook do not show SVG images, so an email logo for a ticker with no
  * logo would otherwise be blank. Same look as monogramSvg (initials on a colour from the ticker).
  */
-function monogramPng(ticker: string, size = 64): Response {
+function monogramPng(ticker: string, size = 64, maxAge = 86400): Response {
   const symbol = ticker.toUpperCase();
   const initials = symbol.replace(/[^A-Z0-9]/g, "").slice(0, 2) || "?";
   return new ImageResponse(
@@ -109,7 +109,7 @@ function monogramPng(ticker: string, size = 64): Response {
       headers: {
         // lowercase so it replaces ImageResponse's own year-long immutable default (a ticker that gets a real logo
         // later must not keep its monogram)
-        "cache-control": "public, max-age=86400, stale-while-revalidate=604800",
+        "cache-control": `public, max-age=${maxAge}, stale-while-revalidate=604800`,
         "Access-Control-Allow-Origin": "*",
       },
     },
@@ -255,10 +255,22 @@ export async function GET(req: NextRequest) {
     return new NextResponse("Host not allowed", { status: 403 });
   }
 
+  // Emails sent before the ticker form linked Finnhub's file straight, and Brevo fetches it again each time one is
+  // opened. Our own tile comes first, as for the ticker form; Finnhub has none for some tickers (SOXL, CEG: 404), which
+  // came back as a 502 (Dec 1, the ops-health "Server errors" warn), so those get the lettered PNG, kept only an hour
+  // in case Finnhub was just slow. Any other URL that fails is a plain 404.
+  const finnhubTicker = tickerFromFinnhubUrl(parsed);
+  const stored = finnhubTicker ? await storedTilePng(finnhubTicker) : null;
+  if (stored) return imageResponse(new Uint8Array(stored).buffer as ArrayBuffer, "image/png");
   const image = await fetchLogoBytes(url);
-  if (!image) {
-    return new NextResponse("Upstream error", { status: 502 });
-  }
+  if (image) return imageResponse(image.buffer, image.contentType);
+  if (finnhubTicker) return monogramPng(finnhubTicker, 64, 3600);
+  return new NextResponse("Logo not found", { status: 404 });
+}
 
-  return imageResponse(image.buffer, image.contentType);
+/** The ticker in a Finnhub logo URL (`.../stock_logo/BRK-B.png` gives BRK-B), or null for any other URL. */
+function tickerFromFinnhubUrl(url: URL): string | null {
+  if (!/(^|\.)finnhub\.io$/.test(url.hostname)) return null;
+  const match = /\/stock_logo\/([A-Za-z0-9-]{1,12})\.png$/.exec(url.pathname);
+  return match ? match[1].toUpperCase() : null;
 }

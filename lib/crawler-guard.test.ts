@@ -65,6 +65,7 @@ describe("crawlerOf", () => {
       ),
     ).toEqual({ family: "meta", kind: "ai" });
     expect(crawlerOf("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; AzureAI-SearchBot/1.0;")).toEqual({ family: "other", kind: "ai" });
+    expect(crawlerOf("Mozilla/5.0 (compatible; ibou-search/2.0; +https://ibou.com/crawlers.html)")).toEqual({ family: "other", kind: "ai" });
     // Still people: an old Internet Explorer and a phone whose model name ends in "bot".
     expect(crawlerOf("Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.1; Trident/6.0)")).toBeNull();
     expect(crawlerOf("Mozilla/5.0 (Linux; Android 9; CUBOT/X19) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")).toBeNull();

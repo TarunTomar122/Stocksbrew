@@ -33,4 +33,37 @@ describe("/api/logo-proxy", () => {
     expect(res.headers.get("content-type")).toBe("image/png");
     fetchSpy.mockRestore();
   });
+
+  it("answers an old email's Finnhub URL that 404s with the lettered PNG, not a 502", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 404, headers: { "content-type": "application/json" } }));
+    const { GET } = await import("@/app/api/logo-proxy/route");
+    const url = encodeURIComponent("https://static2.finnhub.io/file/publicdatany/finnhubimage/stock_logo/SOXL.png");
+    const res = await GET(new NextRequest(`http://localhost/api/logo-proxy?url=${url}`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toContain("max-age=3600");
+    fetchSpy.mockRestore();
+  });
+
+  it("serves our stored tile for an old email's Finnhub URL without asking Finnhub (BRK-B is BRK.B)", async () => {
+    const webp = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#123456" } }).webp().toBuffer();
+    stored["BRK.B"] = { status: "ok", mime: "image/webp", data_b64: webp.toString("base64") };
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { GET } = await import("@/app/api/logo-proxy/route");
+    const url = encodeURIComponent("https://static2.finnhub.io/file/publicdatany/finnhubimage/stock_logo/BRK-B.png");
+    const res = await GET(new NextRequest(`http://localhost/api/logo-proxy?url=${url}`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("max-age=86400");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it("answers any other missing single URL with a 404", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 404 }));
+    const { GET } = await import("@/app/api/logo-proxy/route");
+    const url = encodeURIComponent("https://logo.clearbit.com/example.com");
+    const res = await GET(new NextRequest(`http://localhost/api/logo-proxy?url=${url}`));
+    expect(res.status).toBe(404);
+    fetchSpy.mockRestore();
+  });
 });

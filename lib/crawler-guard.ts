@@ -47,6 +47,9 @@ const KNOWN: Array<[RegExp, string, CrawlerKind]> = [
   // Parallel's web agent: a headless browser that runs every page's scripts (Nov 18: 21,000 requests in 50 minutes,
   // 1,256 stock pages) and leaves no URL in its name, so it read as a visitor.
   [/ShapBot/i, "parallel", "ai"],
+  // A small search engine with no "bot" in its name, so it read as a visitor (Dec 1: ~300 stock pages, some 8-9 s
+  // renders). It shares the unlisted crawlers' allowance.
+  [/ibou-search/i, "other", "ai"],
   // SEO tools and scrapers: nothing in it for the site. Bytespider is known to ignore robots.txt.
   [/Bytespider/i, "bytespider", "blocked"],
   [/MJ12bot/i, "mj12bot", "blocked"],

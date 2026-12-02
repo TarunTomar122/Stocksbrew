@@ -214,6 +214,37 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-02 07:00 UTC: daily health check
+- Ops health: 288 runs, 72 green, 206 warn, 10 red, one alert pair (red 08:45, green 09:20 Dec 1). Red: Failed units
+  08:40-09:15 (tikrr-agentdata-hourly, below) and two probe stalls (19:56 stock page no answer in 15 s, 22:01 Web 3000
+  5.4 s): neither probe reached Caddy slow (one ops-health request over 2 s all day), so it was the trip out through
+  Cloudflare again. Warns: System disk 205 runs (8.4 GB free then, 7.7 GB now); Server errors 18:25-18:40 (below);
+  Response time 6 (13:30-13:40, 03:45-03:55); Swap with memory waits twice (6.7% at 20:00, 13.3% at 23:10, gone in a
+  minute).
+- Hourly job red at 08:35 Dec 1: the LocalDB backup was copying (08:30-08:37), insider trades took 681 s instead of
+  ~5, and serve-docs had 4 of 87 stocks time out, so the whole unit failed and the owner got two emails; the next run
+  built them fine. Same thing Nov 27 20:44 in the frequent lane. Fix: scripts/run-serve-docs.ts retries a failed stock
+  once after a 45 s pause (at most 20; more means the store itself is down and they count as failed; a retry the
+  budget has no room for is left for the next run), and the summary says how many were retried. Dry-run on the VPS.
+- Server errors: 6 x 502 on /api/logo-proxy?url=<finnhub SOXL/CEG png>, Brevo refetching images in old emails that
+  link Finnhub straight; Finnhub 404s those two. Fix: app/api/logo-proxy/route.ts serves our stored tile for a
+  Finnhub logo URL first (also fixes the old emails' wrong GOOGL "A"), then Finnhub, then the lettered PNG kept an hour;
+  any other missing URL is a 404, not a 502. Tests added. The one 503 was /api/stock-view at 11:59 (5.2 s).
+- Crawlers: ibou-search (~300 stock pages, some 8-9 s renders) has no "bot" in its name, so it read as a person;
+  lib/crawler-guard.ts now puts it in the shared "other" allowance (filter views refused). Test added.
+- Traffic: 31.6k requests, 7 5xx, 80 slow (>5 s, 0.25%), 2.5k 403, 1.1k 429. Crawlers: meta-webindexer 7.2k,
+  meta-externalagent 3.1k, KeenableBot 2.8k (in "other", half 301s), Perplexity 1.3k, Yandex 1.0k (a burst at 15:04
+  with ~16 slow pages), ShapBot 0.8k, Linkup 0.6k. Slow ones: a 30-page burst at 13:26 from one headless Mac browser
+  (5-9 s each, with /api/a beacons), the Yandex burst, a few stock pages. No new endless URL shape.
+- Web: f0cf701f live since 07:15 Dec 1, 0 restarts, no OOM, 659/628 MB. Box: memory pressure avg300 0.04%, swap full
+  (Firecrawl), load ~0.8, sdb 57%, up 97 days. LocalDB healthy (2 ConnectionReset tracebacks at 22:01, raised in
+  http.server outside our handler; harmless). Backup Dec 1 ok on the fast disk (740 MB, 7 min). needrestart
+  interpscan still 0. Failed units: only dnsmasq (not ours). All tikrr timers ran, no freshness warns.
+- Heads-up: root has 7.8 GB free, under the ~8.0 GB the backup needs to stage on the fast disk, so today's 08:30 run
+  will stage on sdb and take ~3 h (as Nov 30). The retry above should keep the hourly runs green through it.
+- Open for the owner: root disk (7.7 GB free, ~0.7 GB a day: Trace reels twice, Garden releases, ~/.codex/logs_2.sqlite
+  406 MB, Trace pipeline.log 170 MB); xrdp still open to the internet.
+
 ### 2026-12-01 07:00 UTC: daily health check
 - Ops health: 289 runs, 224 green, 65 warn, 0 red, 0 alert emails. Warns: System disk 47 runs (7.5-8.3 GB free until
   10:50 Nov 30, 8.7 GB now, no longer falling); LocalDB backup 8 runs (10:40-11:15, see below); Home page 9 and Stock
