@@ -214,6 +214,31 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-03 07:00 UTC: daily health check
+- Ops health: 288 runs, 0 green, 285 warn, 3 red, 0 alert emails. Every run warns on System disk (7.7 GB free at
+  07:05 Dec 2, 6.3 GB now). Red: Swap with memory waits at 19:55 (21.6% of a minute) and 03:35 (47.9%), Memory 0.3 GB
+  available at 22:00; each one run only, no OOM kill, no tikrr job near them (Trace's pipeline ran at 19:45 and
+  03:25). Other warns: LocalDB backup 26.1-26.6 h old (Dec 2's run staged on sdb as expected, 08:30-11:15, ok,
+  746 MB), Response time 15 runs (04:40-04:50 is a PerplexityBot burst), Stock page 4 and Home page 2 slow probes.
+- Traffic: 23.0k requests, 0 x 5xx, 74 slow (>5 s, 0.32%), 1.2k 403, 45 x 429. Slow ones are nearly all
+  PerplexityBot fetching 30-58 stock pages a minute (07:21, 09:23-09:24, 21:26, 04:37; 5-17 s each), inside its
+  rate (0.5/s + 10 burst per instance). People weren't hit: page loads in those minutes stayed under 0.8 s, and only 4
+  human requests went over 5 s all day. Left the limits alone. Crawlers: KeenableBot 3.8k (half 301s from old
+  /follow and /insiders links), meta-webindexer 2.5k, Perplexity 1.5k, meta-externalagent 1.4k, Linkup 0.5k,
+  OAI-SearchBot 0.4k. No new endless URL shape; far-future calendar weeks from browsers stay inside the visitor bucket.
+- App errors: only the usual time-boxed sections (agent-watch, landing book/ideas, landing agent, 18 serve-doc read
+  timeouts), 339 in 24 h against 314 and 318 the two days before. LocalDB: no errors, /health 200 in 3 ms.
+- Web: 8a54940c live since 07:14 Dec 2, 0 restarts, no OOM, 524/532 MB. Box: memory pressure avg300 0.16%, swap full
+  (Firecrawl), load ~1.3 to 3, sdb 57%, up 98 days, nothing over 0.8 GB (rabbitmq beam, LocalDB 0.7 GB).
+  needrestart interpscan still 0. Failed units: only dnsmasq (not ours). All tikrr timers ran, no failed tikrr jobs,
+  no freshness warns.
+- Open for the owner, now urgent: root disk at 92% (6.3 GB free) and falling ~1.4 GB a day, twice last week's pace,
+  so it fills in about 4-5 days and LocalDB (/var/lib/tikrr) stops writing with it. LocalDB itself grows only
+  ~0.05 GB a day. Biggest things on root that aren't ours: /home/ubuntu 23 GB (.local 6.8 GB, reel-queue 3.0 GB,
+  .npm-global 1.9 GB, .codex 1.5 GB with logs_2.sqlite 406 MB, Trace 2.1 GB), /opt 5.9 GB, snapd 2.0 GB (old
+  revisions), Garden 2.0 GB, /var/log syslog 435 MB + 229 MB and xrdp.log 117 MB. Untouched (not ours to delete).
+  Today's 08:30 backup stages on sdb again (~3 h). xrdp still open to the internet.
+
 ### 2026-12-02 07:00 UTC: daily health check
 - Ops health: 288 runs, 72 green, 206 warn, 10 red, one alert pair (red 08:45, green 09:20 Dec 1). Red: Failed units
   08:40-09:15 (tikrr-agentdata-hourly, below) and two probe stalls (19:56 stock page no answer in 15 s, 22:01 Web 3000
