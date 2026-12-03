@@ -37,7 +37,7 @@ import type { DeepModuleId, PortfolioAnalysis } from "./types";
  * deeper ones.
  */
 
-export const ANALYSIS_VERSION = 5;
+export const ANALYSIS_VERSION = 6;
 /** A year and a little more of closes: enough for 252 daily returns. */
 const SERIES_POINTS = 300;
 /** S&P 500 funds, in the order their filings are tried for the index's own concentration. */
@@ -481,13 +481,27 @@ export async function loadAnalysisPage(now: Date = new Date()): Promise<Analysis
 }
 
 /**
+ * The example's analysis as a signed-out visitor sees it, with no request behind it: for the page's share picture
+ * (lib/og/tool-cards.ts), which must not read cookies.
+ */
+export async function loadExampleAnalysis(now: Date = new Date()): Promise<PortfolioAnalysis | null> {
+  const viewer: Viewer = { uid: null, signedIn: false, isSubscribed: false, plan: "anon", tracked: [], covered: [], coverage: null, trialEligible: false };
+  const base = await exampleBase(viewer, now);
+  return base ? buildAnalysis(base, true) : null;
+}
+
+/**
  * Names on a sector row link to their stock page, and we have no page for about a third of the S&P 500 (SBUX, ADP,
  * MNST, ...): on the signed-out example those were 404s that Googlebot kept following. An idea without a page is
  * left off its row; one of the person's own (a company inside a fund they hold, often) stays, without a link.
  */
 async function withoutPagelessIdeas(analysis: PortfolioAnalysis): Promise<PortfolioAnalysis> {
   const shares = analysis.concentration;
-  const tickers = (shares?.sectors ?? []).flatMap((row) => (row.names ?? []).map((name) => name.ticker));
+  const tickers = [
+    ...(shares?.sectors ?? []).flatMap((row) => (row.names ?? []).map((name) => name.ticker)),
+    // Money-map tiles link to their stock page too, and a company inside a fund often has none.
+    ...(shares?.tiles ?? []).filter((tile) => !tile.fund).map((tile) => tile.ticker),
+  ];
   if (!shares || tickers.length === 0) return analysis;
   const pages = await stockPagesAmong(tickers);
   if (!pages) return analysis;
@@ -495,5 +509,6 @@ async function withoutPagelessIdeas(analysis: PortfolioAnalysis): Promise<Portfo
     ...row,
     names: (row.names ?? []).flatMap((name) => (hasStockPage(pages, name.ticker) ? [name] : name.idea ? [] : [{ ...name, page: false as const }])),
   }));
-  return { ...analysis, concentration: { ...shares, sectors } };
+  const tiles = (shares.tiles ?? []).map((tile) => (tile.fund || hasStockPage(pages, tile.ticker) ? tile : { ...tile, page: false as const }));
+  return { ...analysis, concentration: { ...shares, sectors, tiles } };
 }

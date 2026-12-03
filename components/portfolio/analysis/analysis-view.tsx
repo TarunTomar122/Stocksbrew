@@ -17,7 +17,7 @@ import { Together } from "./together";
  * nothing to show. It opens on how the money sits. On Free the deeper modules are never sent; one card says what
  * they would show, right under the free figures.
  */
-export function AnalysisView({ analysis, plan, trialEligible }: { analysis: PortfolioAnalysis; plan: Plan; trialEligible: boolean }) {
+export function AnalysisView({ analysis, plan, trialEligible, share }: { analysis: PortfolioAnalysis; plan: Plan; trialEligible: boolean; share?: React.ReactNode }) {
   const example = analysis.mode === "example";
   const note = analysis.partial
     ? "Part of this could not load just now. Refresh in a minute."
@@ -46,7 +46,7 @@ export function AnalysisView({ analysis, plan, trialEligible }: { analysis: Port
       {/* Only worth a row of links when there is more than a screen to move through. */}
       {links.length >= 4 ? <SectionNav links={links} /> : null}
       {note ? <p className="-mb-3 px-2 text-[13px] leading-[18px] text-oa-muted-fg sm:px-0 lg:-mb-5">{note}</p> : null}
-      {analysis.concentration ? <Concentration module={analysis.concentration} example={example} /> : null}
+      {analysis.concentration ? <Concentration module={analysis.concentration} analysis={analysis} example={example} share={share} /> : null}
       {locked && !example ? (
         <LockCard
           feature="portfolio_analysis_deep"
@@ -57,6 +57,8 @@ export function AnalysisView({ analysis, plan, trialEligible }: { analysis: Port
               ? `Open ${locked.funds.length <= 2 ? joinList(locked.funds) : "your funds"} and see what drives your money`
               : undefined
           }
+          // Funds come up only for someone who holds one (owner, Dec 3: "dont mention fund unless i own a fund").
+          body={locked.funds.length > 0 ? undefined : "Pro shows your swings, past crashes and what made the money."}
           // Free has no crash module, so links to #crashes (the old stress test's address) land here.
           id="crashes"
           className="scroll-mt-28 lg:scroll-mt-16"

@@ -161,6 +161,9 @@ function heldBySector(rows: ReadonlyArray<{ ticker: string; name: string; weight
   return { held, owned };
 }
 
+/** The most tiles the money map draws; the rest is one "Other" tile. */
+export const MAP_TILES = 14;
+
 export function buildConcentration(input: {
   positions: readonly ConcentrationPosition[];
   /** Funds opened into companies; pass null (or a book with no opened fund) for the lines as typed. */
@@ -201,6 +204,7 @@ export function buildConcentration(input: {
       equalBets: round(equalBets(companies.map((row) => row.pct)) ?? 0, 1),
       sp,
       sectors: sectorRows(book, input.spSectors, held, leaders, owned),
+      tiles: companies.filter((row) => row.pct >= 0.05).slice(0, MAP_TILES).map((row) => ({ ticker: row.ticker, name: row.name, weight: round(row.pct, 1), sector: sectorLabel(row.sector) })),
       unplacedPct: round(unplacedPct, 1),
       coveragePct: round(100 - unplacedPct, 1),
       asOf: xray.asOfDates,
@@ -227,6 +231,13 @@ export function buildConcentration(input: {
     equalBets: round(equalBets(lines.map((line) => line.weight)) ?? 0, 1),
     sp: hasFunds ? { largest: null, top5: null, equalBets: null, asOf: null } : sp,
     sectors: sectorRows(book, hasFunds ? {} : input.spSectors, held, leaders, owned),
+    tiles: lines.filter((line) => (line.weight / total) * 100 >= 0.05).slice(0, MAP_TILES).map((line) => ({
+      ticker: line.ticker,
+      name: line.name,
+      weight: round((line.weight / total) * 100, 1),
+      sector: line.fund ? FUNDS_LABEL : sectorLabel(line.sector),
+      ...(line.fund ? { fund: true } : {}),
+    })),
     unplacedPct: 0,
     coveragePct: 100,
     asOf: [],

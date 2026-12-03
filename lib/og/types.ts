@@ -153,4 +153,37 @@ export type OgHoldingsCard = Base & {
   rows: OgHoldingRow[];
 };
 
-export type OgCard = OgHoldingsCard | OgReadCard | OgQuoteCard | OgLandingCard | OgCompareCard | OgListCard | OgRecordCard | OgTextCard;
+/** A verdict word in its tone: good (green), bad (red), flat (plain). */
+export type OgVerdict = { word: string; tone: "good" | "bad" | "flat" };
+
+/** One tile of the money map: a holding (logo, share, its sector's tint as a hex colour) or the rest (no ticker). */
+export type OgMapTile = { ticker: string | null; logo: string | null; weight: number; tint: string };
+
+/**
+ * Analysis's check-up (lib/portfolio-analysis/checkup.ts): the money map on the left, how many stocks the mix behaves
+ * like and one row per check on the right, each a figure and a verdict word.
+ */
+export type OgCheckupCard = Base & {
+  kind: "checkup";
+  tiles: OgMapTile[];
+  holdings: number;
+  /** "stocks", or "equal bets" when a fund counts as one line (lib/portfolio-analysis/checkup.ts). */
+  unit: "stocks" | "equal bets";
+  bets: string;
+  spBets: string | null;
+  spread: OgVerdict | null;
+  lean: string | null;
+  /** Up to four tiles, each one big figure coloured by its verdict. */
+  rows: { label: string; figure: string; caption: string; logos: Array<{ ticker: string; logo: string | null }>; verdict: OgVerdict | null }[];
+};
+
+export type OgCard =
+  | OgHoldingsCard
+  | OgReadCard
+  | OgQuoteCard
+  | OgLandingCard
+  | OgCompareCard
+  | OgListCard
+  | OgRecordCard
+  | OgTextCard
+  | OgCheckupCard;

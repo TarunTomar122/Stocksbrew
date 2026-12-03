@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import type { RiskModule } from "@/lib/portfolio-analysis/types";
+import { fallVerdict, sensitivityVerdict, swingVerdict } from "@/lib/portfolio-analysis/verdicts";
 import { StockLogo } from "@/components/stock-logo";
 
 import { ChartCard, FigureStrip, Key, MINE, Module, NUM, SP, SPAN, day, monthName, pct, signedPct } from "./parts";
@@ -21,31 +22,28 @@ export function Swings({ module }: { module: RiskModule }) {
         className={SPAN[12]}
         cols="grid-cols-1 sm:grid-cols-3"
         cells={[
-          // The mix's move against the S&P 500's own 1%, as two bars like its neighbours (owner VISUALS CHECK).
+          // Each against the S&P 500's own in words and a verdict, not bars (owner, Dec 3: "too much sliders").
           {
             key: "beta",
             label: "When the S&P 500 moves 1%",
             figure: `${module.sensitivity.toFixed(1)}%`,
-            pair: { value: module.sensitivity, versus: 1, labels: ["Mix", "S&P"], texts: [`${module.sensitivity.toFixed(1)}%`, "1.0%"] },
+            // The label already says the S&P's 1%: only the verdict.
+            vs: { text: "", verdict: sensitivityVerdict(module.sensitivity) },
           },
-          // Each against the S&P 500's own as two bars on one scale (owner VISUALS CHECK).
           {
             key: "swing",
             label: "Up and down in a year",
             figure: pct(module.swing),
-            pair: { value: module.swing, versus: module.spSwing, labels: ["Mix", "S&P"], texts: [pct(module.swing), pct(module.spSwing)] },
+            vs: { text: `S&P ${pct(module.spSwing)}`, verdict: swingVerdict(module.swing, module.spSwing) },
           },
           {
             key: "fall",
             label: `Largest fall ${span}`,
             figure: pct(module.worstDrop.pct),
             tone: module.worstDrop.pct,
-            line: module.worstDrop.pct < 0 ? `${day(module.worstDrop.peak)} to ${day(module.worstDrop.trough)}` : undefined,
-            pair: {
-              value: module.worstDrop.pct,
-              versus: module.spWorstDrop.pct,
-              labels: ["Mix", "S&P"],
-              texts: [pct(module.worstDrop.pct), pct(module.spWorstDrop.pct)],
+            vs: {
+              text: `S&P ${pct(module.spWorstDrop.pct)}${module.worstDrop.pct < 0 ? ` · ${day(module.worstDrop.peak)} to ${day(module.worstDrop.trough)}` : ""}`,
+              verdict: fallVerdict(module.worstDrop.pct, module.spWorstDrop.pct),
             },
           },
         ]}

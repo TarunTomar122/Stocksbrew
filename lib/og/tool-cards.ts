@@ -45,7 +45,10 @@ import { agentMarketDay, replayDraft } from "@/lib/agent-jobs-data";
 
 import { asCall, copyRows, within } from "@/lib/og/data";
 import { OG_HEADLINE_MAX, ogDayLabel, ogEyebrow, ogFootnote, ogMonthLabel, ogPrice, ogSignedPct, ogStamp, ogThin, ogTone, whole, wholeLines } from "@/lib/og/format";
-import type { OgCard, OgLine, OgReadCard, OgRecordCard, OgTextCard } from "@/lib/og/types";
+import type { OgCard, OgCheckupCard, OgLine, OgReadCard, OgRecordCard, OgTextCard } from "@/lib/og/types";
+import { betsWord, buildCheckup, pickTiles } from "@/lib/portfolio-analysis/checkup";
+import { loadExampleAnalysis } from "@/lib/portfolio-analysis/load";
+import { OTHER_TINT, sectorTint } from "@/lib/portfolio-analysis/money-map";
 import { PORTFOLIO_OG_TOOLS, type PortfolioOgTool } from "@/lib/og/url";
 
 /** The example loaders read many stored documents on a cold cache; give them longer than a quote card. */
@@ -74,8 +77,8 @@ export const PORTFOLIO_TOOL_PAGES: Record<PortfolioOgTool, ToolPage> = {
   xray: {
     path: "/portfolio/xray",
     label: "Analysis",
-    title: "Your funds hold companies too",
-    sub: "Add what is inside your ETFs to the stocks you bought, from each fund's own SEC filing.",
+    title: "What your portfolio is really made of",
+    sub: "A map of your money, how it swings and how it did in past crashes, each against the S&P 500.",
   },
   dividends: {
     path: "/portfolio/dividends",
@@ -183,7 +186,52 @@ async function memoCard(): Promise<OgCard | null> {
   };
 }
 
+/** A sector's tint mixed into the card colour, the way the page mixes it (Satori has no color-mix). */
+function blend(hex: string, into: string, share: number): string {
+  const read = (value: string) => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16));
+  const [a, b] = [read(hex), read(into)];
+  return `#${a.map((channel, i) => Math.round(channel * share + b[i]! * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * Analysis's share picture (owner, Dec 3: "shareable", and share cards are visual): the example's money map beside
+ * its check-up, the same rows the page shows (lib/portfolio-analysis/checkup.ts). Percentages only, never dollars.
+ * Falls back to the read card when the analysis is not in time.
+ */
 async function xrayCard(): Promise<OgCard | null> {
+  const analysis = await within(loadExampleAnalysis(), SLOW_MS);
+  const checkup = analysis ? buildCheckup(analysis) : null;
+  const tiles = analysis?.concentration?.tiles ?? [];
+  if (analysis && checkup && tiles.length > 0) {
+    const tickers = [...new Set([...tiles.map((tile) => tile.ticker), ...checkup.rows.flatMap((row) => row.tickers)])];
+    const logos = await within(loadLogos(tickers), SLOW_MS).then((found) => found ?? {});
+    const placed = tiles.reduce((sum, tile) => sum + tile.weight, 0);
+    const card: OgCheckupCard = {
+      kind: "checkup",
+      eyebrow: ogEyebrow("Analysis", "Example portfolio"),
+      path: PORTFOLIO_TOOL_PAGES.xray.path,
+      tiles: [
+        ...tiles.map((tile) => ({ ticker: tile.ticker, logo: logos[tile.ticker] ?? null, weight: tile.weight, tint: blend(sectorTint(tile.sector), "#fffdf9", 0.28) })),
+        ...(100 - placed >= 1 ? [{ ticker: null, logo: null, weight: 100 - placed, tint: blend(OTHER_TINT, "#fffdf9", 0.16) }] : []),
+      ],
+      holdings: checkup.holdings,
+      unit: checkup.unit,
+      bets: betsWord(checkup.bets),
+      spBets: checkup.spBets !== null ? betsWord(checkup.spBets) : null,
+      spread: checkup.spread,
+      lean: checkup.lean,
+      rows: pickTiles(checkup).rows.map((row) => ({
+        label: row.label,
+        figure: row.figure,
+        caption: row.caption,
+        logos: row.tickers.map((ticker) => ({ ticker, logo: logos[ticker] ?? null })),
+        verdict: row.verdict,
+      })),
+      // Funds only when the mix holds one and the map opened it.
+      footnote: ogFootnote(analysis.concentration?.basis === "look-through" ? "Fund holdings from SEC filings" : null, analysis.pricesDay ? `prices ${ogDayLabel(analysis.pricesDay)}` : null),
+    };
+    return card;
+  }
   const view = await within(loadExampleXray(), SLOW_MS);
   if (!view) return null;
   return exampleRead("xray", view.read, ogFootnote("Fund holdings from SEC filings", view.pricesAsOf ? `prices ${ogDayLabel(view.pricesAsOf)}` : null));

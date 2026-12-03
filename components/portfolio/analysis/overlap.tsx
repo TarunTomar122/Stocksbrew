@@ -1,73 +1,81 @@
 import type { OverlapModule } from "@/lib/portfolio-analysis/types";
 import { StockLogo } from "@/components/stock-logo";
 
-import { ChartCard, Key, LIST, MINE, Module, NUM, SPAN, Tick, pct } from "./parts";
+import { overlapVerdict, type Verdict } from "@/lib/portfolio-analysis/verdicts";
 
-const VIA = "color-mix(in srgb, var(--oa-primary) 35%, transparent)";
-
-/** The fund grid's height in company rows (32px each): its head, padding and a 42px row per fund, less the list's own. */
-function gridRows(funds: number): number {
-  return Math.ceil((56 + 42 * funds) / 32);
-}
+import { RowsFold } from "./rows-fold";
+import { ChartCard, Module, NUM, SPAN, Tick, VerdictChip, pct } from "./parts";
 
 /**
- * Same stocks inside the funds: what the funds add to each company (7 columns) beside how much the funds repeat each
- * other (5), both ending level: the company list takes the grid's height and scrolls inside past it. Two funds are
- * one number, which sits in the company card's head; three or more get the grid. A list too short to reach the
- * grid's height runs across the page in two columns with the grid under it, rather than ending halfway beside it.
+ * Same stocks inside the funds: a tile per company (what the funds add to it), beside how much the funds repeat each
+ * other when there are three or more (the grid); two funds are one figure and a verdict in the tiles' head.
  */
 export function Overlap({ module, example }: { module: OverlapModule; example: boolean }) {
   const pair = module.matrix && module.matrix.funds.length === 2 ? module.matrix : null;
   const grid = module.matrix && module.matrix.funds.length > 2 ? module.matrix : null;
   const companies = module.companies.length > 0;
-  const beside = Boolean(grid && companies && module.companies.length + (module.closed.length > 0 ? 1 : 0) >= gridRows(grid.funds.length));
+  const shared = pair ? { text: `${pair.funds[0]} and ${pair.funds[1]} share ${pct(pair.pct[0]![1]!)}`, verdict: overlapVerdict(pair.pct[0]![1]!) } : null;
   return (
     <Module id="overlap" title={example ? "What the funds add" : "What your funds add"}>
-      {companies ? (
-        <Companies
-          module={module}
-          className={beside ? `${SPAN[7]} lg:h-0 lg:min-h-full` : SPAN[12]}
-          shared={pair ? `${pair.funds[0]} and ${pair.funds[1]} share ${pct(pair.pct[0]![1]!)}` : null}
-          // Alone on the row, the list runs in two columns rather than stretching each bar across the page.
-          split={!beside}
-          fill={beside}
-        />
-      ) : null}
-      {grid ? <Matrix matrix={grid} className={beside ? SPAN[5] : SPAN[12]} /> : null}
+      {companies ? <Companies module={module} className={grid ? `${SPAN[7]} lg:self-stretch` : SPAN[12]} shared={shared} wide={!grid} /> : null}
+      {grid ? <Matrix matrix={grid} className={companies ? `${SPAN[5]} lg:self-stretch` : SPAN[12]} /> : null}
     </Module>
   );
 }
 
-function Companies({ module, className, shared, split, fill }: { module: OverlapModule; className: string; shared: string | null; split: boolean; fill: boolean }) {
-  const max = Math.max(1, ...module.companies.map((row) => row.weight));
+/** Company tiles shown before "Show N more" (RowsFold's `show`). */
+const FOLD_TILES = 8;
+
+/**
+ * What the funds add, one tile per company (owner, Dec 3: no bars): its whole share of the money, then how much of it
+ * you bought and how much comes through which funds, the funds as logos.
+ */
+function Companies({ module, className, shared, wide }: { module: OverlapModule; className: string; shared: { text: string; verdict: Verdict } | null; wide: boolean }) {
+  const more = Math.max(0, module.companies.length - FOLD_TILES);
   return (
     <ChartCard
       title="By company"
       className={className}
       aside={
-        <>
-          {shared ? <span className={`${NUM} text-oa-fg`}>{shared}</span> : null}
-          <Key color={MINE}>Bought</Key>
-          <Key color={VIA}>Through funds</Key>
-        </>
+        shared ? (
+          <span className="flex items-center gap-2">
+            <span className={`${NUM} text-oa-fg`}>{shared.text}</span>
+            <VerdictChip verdict={shared.verdict} />
+          </span>
+        ) : undefined
       }
-      flush
     >
-      {/* Alone on the row it runs in two columns, whole (a height cap would spill CSS columns sideways); beside the grid it is a capped table. */}
-      <ul className={`px-4 py-2 ${split ? "max-lg:max-h-[16.5rem] max-lg:overflow-y-auto max-lg:[scrollbar-width:none] lg:columns-2 lg:gap-x-10 [&::-webkit-scrollbar]:hidden" : fill ? `${LIST} lg:max-h-none lg:min-h-0 lg:flex-1` : LIST}`}>
-        {module.companies.map((row) => (
-          <li key={row.ticker} className="grid h-8 break-inside-avoid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-3 sm:grid-cols-[6rem_minmax(0,1fr)_3rem]">
-            <Tick ticker={row.ticker} />
-            <span className="flex h-2.5 overflow-hidden rounded-[2px] bg-oa-bg" role="img" aria-label={`${row.ticker}: ${pct(row.directPct)} bought, ${pct(row.fundPct)} through ${row.via.join(", ")}`}>
-              <span style={{ width: `${(row.directPct / max) * 100}%`, background: MINE }} />
-              <span style={{ width: `${(row.fundPct / max) * 100}%`, background: VIA }} />
-            </span>
-            <span className={`${NUM} text-right text-[13px] text-oa-fg`}>{pct(row.weight)}</span>
-          </li>
-        ))}
-      </ul>
+      <div className={`grid grid-cols-2 gap-2 ${wide ? "lg:grid-cols-4" : ""}`}>
+        <RowsFold more={more} show={FOLD_TILES}>
+          <ul className={`oa-fold-rows contents`}>
+            {module.companies.map((row) => (
+              <li
+                key={row.ticker}
+                className="flex min-w-0 flex-col gap-1 rounded-[10px] border border-oa-border bg-oa-bg/60 px-3 py-2.5"
+                title={`${row.ticker}: ${pct(row.directPct)} bought, ${pct(row.fundPct)} through ${row.via.join(", ")}`}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <Tick ticker={row.ticker} />
+                  <span className={`${NUM} text-[17px] font-medium text-oa-fg`}>{pct(row.weight)}</span>
+                </span>
+                <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-4 text-oa-muted-fg">
+                  <span className={`${NUM} truncate`}>
+                    {row.directPct >= 0.05 ? <span className="max-sm:hidden">{pct(row.directPct)} bought · </span> : null}
+                    {pct(row.fundPct)} via
+                  </span>
+                  <span className="inline-flex shrink-0 -space-x-1">
+                    {row.via.slice(0, 3).map((fund) => (
+                      <StockLogo key={fund} ticker={fund} size={16} circle atOnce />
+                    ))}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </RowsFold>
+      </div>
       {module.closed.length > 0 ? (
-        <p className="mt-auto border-t border-oa-border px-4 py-2 text-[12.5px] leading-4 text-oa-muted-fg">
+        <p className="mt-3 text-[12.5px] leading-4 text-oa-muted-fg">
           {module.closed.join(", ")} cannot be opened, {pct(module.closedPct)} of the money
         </p>
       ) : null}

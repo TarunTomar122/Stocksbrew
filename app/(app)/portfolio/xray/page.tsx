@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/docs/json-ld";
 import { AppPage, PageHead } from "@/components/oa/kit";
 import { AnalysisView } from "@/components/portfolio/analysis/analysis-view";
 import { ShareButton } from "@/components/share/share-button";
+import { ShareLink } from "@/components/share/share-link";
 import { XraySignIn } from "@/components/xray/xray-sign-in";
 import { loadAnalysisPage } from "@/lib/portfolio-analysis/load";
 import { pricesWords } from "@/lib/portfolio-prices";
@@ -37,6 +38,11 @@ export default async function AnalysisPage() {
         Add your holdings
       </Link>
     )
+  ) : undefined;
+  // Share sits on the check-up card, the thing it shares: the example's public page and its preview picture, or
+  // (Pro, with funds opened) a card of the person's own mix with the names they choose to show.
+  const share = !analysis ? undefined : example ? (
+    <ShareLink title="A portfolio check-up on stocksbrew" path="/portfolio/xray" />
   ) : analysis.overlap ? (
     <ShareButton kind="xray" />
   ) : undefined;
@@ -51,7 +57,7 @@ export default async function AnalysisPage() {
         actions={action}
       />
       {analysis && page ? (
-        <AnalysisView analysis={analysis} plan={page.plan} trialEligible={page.trialEligible} />
+        <AnalysisView analysis={analysis} plan={page.plan} trialEligible={page.trialEligible} share={share} />
       ) : (
         <p className="px-2 text-[14px] text-oa-muted-fg sm:px-0">This is not available right now. Try again in a minute.</p>
       )}

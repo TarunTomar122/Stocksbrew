@@ -2,17 +2,23 @@
 
 import * as React from "react";
 
+/** The folded class per row count, written out whole so Tailwind finds them. */
+const FOLDED = {
+  6: "[&_.oa-fold-rows>li:nth-child(n+7)]:hidden",
+  8: "[&_.oa-fold-rows>li:nth-child(n+9)]:hidden",
+} as const;
+
 /**
  * One "Show N more" for several short lists side by side (owner rule 1: never the same button under every card). The
  * lists are the server's own `<ul className="oa-fold-rows">`, all rows rendered; while folded, CSS hides each list's
- * rows past the sixth (money.tsx FOLD_ROWS), so the first paint is already folded. The wrapper is `display: contents`, so the cards stay
+ * rows past the sixth, or `show` (money.tsx FOLD_ROWS, overlap.tsx FOLD_TILES), so the first paint is already folded. The wrapper is `display: contents`, so the cards stay
  * children of the module's grid, and the button spans the whole row under them.
  */
-export function RowsFold({ more, children }: { more: number; children: React.ReactNode }) {
+export function RowsFold({ more, show = 6, children }: { more: number; show?: keyof typeof FOLDED; children: React.ReactNode }) {
   const [open, setOpen] = React.useState(false);
   if (more <= 0) return <>{children}</>;
   return (
-    <div className={`contents ${open ? "" : "[&_.oa-fold-rows>li:nth-child(n+7)]:hidden"}`}>
+    <div className={`contents ${open ? "" : FOLDED[show]}`}>
       {children}
       <button
         type="button"

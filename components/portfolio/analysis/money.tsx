@@ -1,8 +1,8 @@
 import type { AttributionModule, LeanFigure, LeanModule } from "@/lib/portfolio-analysis/types";
-import { PairBar } from "@/components/oa/kit/tone";
+import { leanVerdict, returnVerdict, type LeanVerdictKey } from "@/lib/portfolio-analysis/verdicts";
 
 import { RowsFold } from "./rows-fold";
-import { CARD, FigureStrip, Module, NUM, SPAN, Tick, signedPct, signedPts, toneClass } from "./parts";
+import { CARD, FigureStrip, Module, NUM, SPAN, Tick, VsLine, signedPct, signedPts, toneClass } from "./parts";
 
 /** Rows each list shows while folded: RowsFold hides `li:nth-child(n+7)`, so the two must change together. */
 const FOLD_ROWS = 6;
@@ -27,9 +27,7 @@ export function MadeTheMoney({ module }: { module: AttributionModule }) {
           <div className="flex flex-col gap-1 border-b border-oa-border px-4 py-3">
             <p className="text-[12.5px] leading-4 text-oa-muted-fg">{window.label}</p>
             <p className={`${NUM} text-[28px] font-medium leading-9 ${toneClass(window.book)}`}>{signedPct(window.book)}</p>
-            {window.sp !== null ? (
-              <PairBar value={window.book} versus={window.sp} labels={["Mix", "S&P"]} texts={[signedPct(window.book), signedPct(window.sp)]} className="mt-1 w-full" />
-            ) : null}
+            {window.sp !== null ? <VsLine text={`S&P ${signedPct(window.sp)}`} verdict={returnVerdict(window.book, window.sp)} /> : null}
           </div>
           <div className="px-4 py-2">
             <ul aria-label={`Who made the money, ${window.label.toLowerCase()}`} className="oa-fold-rows">
@@ -59,12 +57,10 @@ function shown(figure: LeanFigure, value: number): string {
 /** The six months first: the gap to the index is the one number that says ahead or behind. */
 const LEAN_ORDER: Record<LeanFigure["key"], number> = { gap6m: 0, pe: 1, growth: 2, margin: 3, giants: 4, yield: 5 };
 
-/** Against the S&P 500: six figures in one divided card, each drawn against the index's own as two bars (owner VISUALS CHECK). */
+/** Against the S&P 500: six figures in one divided card, each with the index's own figure and a verdict word. */
 export function AgainstTheMarket({ module, example }: { module: LeanModule; example: boolean }) {
   const subject = example ? "this mix" : "your mix";
   const figures = [...module.figures].sort((a, b) => LEAN_ORDER[a.key] - LEAN_ORDER[b.key]);
-  // Short names, so the two bars keep their room in a narrow cell; the module title says what "Mix" is.
-  const names: [string, string] = ["Mix", "S&P"];
   return (
     <Module id="against" title={`What ${subject} is made of`}>
       <FigureStrip
@@ -72,18 +68,24 @@ export function AgainstTheMarket({ module, example }: { module: LeanModule; exam
         className={SPAN[12]}
         cols={`grid-cols-2 lg:grid-cols-3 ${figures.length >= 6 ? "2xl:grid-cols-6" : ""}`}
         cells={figures.map((figure) => {
-          const pair =
-            figure.sp !== null
+          // The S&P 500's own figure in words and what it means, not two bars (owner, Dec 3).
+          if (figure.key === "gap6m") {
+            return figure.sp !== null
               ? {
-                  value: figure.book,
-                  versus: figure.sp,
-                  labels: names,
-                  texts: [shown(figure, figure.book), shown(figure, figure.sp)] as [string, string],
+                  key: figure.key,
+                  label: "6 months vs S&P 500",
+                  figure: signedPts(figure.book - figure.sp),
+                  tone: figure.book - figure.sp,
+                  vs: { text: `You ${signedPct(figure.book)} · S&P ${signedPct(figure.sp)}` },
                 }
-              : undefined;
-          return figure.key === "gap6m" && figure.sp !== null
-            ? { key: figure.key, label: "6 months vs S&P 500", figure: signedPts(figure.book - figure.sp), tone: figure.book - figure.sp, pair }
-            : { key: figure.key, label: figure.label, figure: shown(figure, figure.book), pair };
+              : { key: figure.key, label: "6 months", figure: signedPct(figure.book), tone: figure.book };
+          }
+          return {
+            key: figure.key,
+            label: figure.label,
+            figure: shown(figure, figure.book),
+            vs: figure.sp !== null ? { text: `S&P ${shown(figure, figure.sp)}`, verdict: leanVerdict(figure.key as LeanVerdictKey, figure.book, figure.sp) } : undefined,
+          };
         })}
       />
     </Module>

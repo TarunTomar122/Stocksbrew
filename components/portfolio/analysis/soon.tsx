@@ -120,7 +120,7 @@ function Earnings({ module, example, className, fill = false }: { module: Earnin
 const CALL_COLOR = { "Buy more": UP, Keep: FLAT, "Sell some": DOWN } as const;
 
 /**
- * Our calls on the money: the split by call as short rows with a bar each (how much of the money each call covers),
+ * Our calls on the money: the split by call as a ring with its key (how much of the money each call covers),
  * then the holdings near a level, which take the rest of the card. Across the page (`wide`) the two sit side by side.
  */
 function Calls({ module, showUpsell, example, className, wide }: { module: CallsModule; showUpsell: boolean; example: boolean; className: string; wide: boolean }) {
@@ -134,19 +134,20 @@ function Calls({ module, showUpsell, example, className, wide }: { module: Calls
   return (
     <ChartCard title={example ? "Our calls on this mix" : "Our calls on your money"} flush className={className}>
       <div className={`flex min-h-0 flex-1 flex-col ${wide && rows ? "lg:grid lg:grid-cols-2" : ""}`}>
-      <ul className="flex flex-col gap-1.5 px-4 py-3" aria-label="The money by call">
-        {parts.map((part) => (
-          <li key={part.label} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-2 text-[12.5px] leading-5">
-            <Key color={part.color}>
-              <span className="text-oa-fg">{part.label}</span>
-            </Key>
-            <span className="h-2 overflow-hidden rounded-[2px] bg-oa-bg">
-              <span className="block h-full rounded-[2px]" style={{ width: `${Math.min(100, part.value)}%`, background: part.color }} />
-            </span>
-            <span className={`${NUM} text-right text-[13px] text-oa-fg`}>{pct(part.value)}</span>
-          </li>
-        ))}
-      </ul>
+      {/* One ring for the split (owner, Dec 3: no bars), its biggest call in the middle, the key beside it. */}
+      <div className="flex items-center gap-4 px-4 py-3" role="group" aria-label="The money by call">
+        <CallRing parts={parts} />
+        <ul className="flex min-w-0 flex-1 flex-col gap-1">
+          {parts.map((part) => (
+            <li key={part.label} className="flex items-center justify-between gap-2 text-[13px] leading-5">
+              <Key color={part.color}>
+                <span className="text-oa-fg">{part.label}</span>
+              </Key>
+              <span className={`${NUM} text-oa-fg`}>{pct(part.value)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
       {rows ? (
         <ul className={`${LIST} border-t border-oa-border px-4 py-2 ${wide ? "lg:border-l lg:border-t-0" : "lg:min-h-0 lg:flex-1"}`}>
           {module.rows.map((row) => (
@@ -218,5 +219,44 @@ function Income({ module }: { module: IncomeModule }) {
         </p>
       ) : null}
     </ChartCard>
+  );
+}
+
+/** The split by call as a ring: each call's share of the money as an arc, the largest named in the middle. */
+function CallRing({ parts }: { parts: { label: string; value: number; color: string }[] }) {
+  const total = parts.reduce((sum, part) => sum + part.value, 0) || 1;
+  const r = 15.915; // circumference 100
+  let offset = 25; // start at twelve o'clock
+  const lead = [...parts].filter((part) => part.label !== "No call").sort((a, b) => b.value - a.value)[0];
+  return (
+    <div className="relative size-[92px] shrink-0">
+      <svg viewBox="0 0 36 36" className="size-full" aria-hidden="true">
+        <circle cx="18" cy="18" r={r} fill="none" stroke="var(--oa-bg)" strokeWidth="4" />
+        {parts.map((part) => {
+          const length = (part.value / total) * 100;
+          const arc = (
+            <circle
+              key={part.label}
+              cx="18"
+              cy="18"
+              r={r}
+              fill="none"
+              stroke={part.color}
+              strokeWidth="4"
+              strokeDasharray={`${Math.max(0, length - 0.8)} ${100 - Math.max(0, length - 0.8)}`}
+              strokeDashoffset={offset}
+            />
+          );
+          offset -= length;
+          return arc;
+        })}
+      </svg>
+      {lead ? (
+        <span className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className={`${NUM} text-[15px] font-medium leading-5 text-oa-fg`}>{pct(lead.value)}</span>
+          <span className="text-[10.5px] leading-3 text-oa-muted-fg">{lead.label}</span>
+        </span>
+      ) : null}
+    </div>
   );
 }

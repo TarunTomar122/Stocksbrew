@@ -19,6 +19,9 @@ import type * as React from "react";
 import type {
   OgListRow,
   OgCard,
+  OgCheckupCard,
+  OgMapTile,
+  OgVerdict,
   OgCompareCard,
   OgHoldingsCard,
   OgLandingCard,
@@ -33,6 +36,7 @@ import type {
   OgTextCard,
   OgTone,
 } from "@/lib/og/types";
+import { squarify } from "@/lib/portfolio-analysis/money-map";
 import { CALL_PLAIN } from "@/lib/plain-copy";
 import { C, LineChart, LogoTile, Mark, MoverChip } from "@/lib/og/pieces";
 import { OG_HEIGHT, OG_WIDTH } from "@/lib/og/url";
@@ -801,6 +805,138 @@ function TextCard({ card }: { card: OgTextCard }) {
   );
 }
 
+/* ── checkup (Analysis) ─────────────────────────────────────────────────── */
+
+function mapPct(value: number): string {
+  return `${value >= 9.95 ? Math.round(value) : value.toFixed(1)}%`;
+}
+
+/** The money map: squarified tiles (the page's own layout), each with its logo, ticker and share when it has room. */
+function MapTiles({ tiles, width, height }: { tiles: OgMapTile[]; width: number; height: number }) {
+  const ordered = [...tiles].sort((a, b) => (a.ticker === null ? 1 : b.ticker === null ? -1 : b.weight - a.weight));
+  const rects = squarify(
+    ordered.map((tile) => tile.weight),
+    { x: 0, y: 0, w: width, h: height },
+  );
+  return (
+    <div style={{ display: "flex", position: "relative", width, height }}>
+      {ordered.map((tile, index) => {
+        const rect = rects[index]!;
+        const roomy = rect.w >= 96 && rect.h >= 70;
+        const big = rect.w >= 170 && rect.h >= 130;
+        const logoOnly = !roomy && rect.w >= 42 && rect.h >= 40;
+        return (
+          <div
+            key={tile.ticker ?? "rest"}
+            style={{
+              position: "absolute",
+              left: rect.x + 2,
+              top: rect.y + 2,
+              width: Math.max(0, rect.w - 4),
+              height: Math.max(0, rect.h - 4),
+              background: tile.tint,
+              borderRadius: 12,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: logoOnly ? "center" : "flex-start",
+              justifyContent: logoOnly ? "center" : "flex-start",
+              padding: logoOnly ? 0 : 14,
+              gap: 6,
+            }}
+          >
+            {tile.ticker === null ? (
+              roomy ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={{ fontSize: 20, color: C.muted }}>Everything else</span>
+                  <span style={{ fontFamily: MONO, fontSize: 22, color: C.ink }}>{mapPct(tile.weight)}</span>
+                </div>
+              ) : null
+            ) : roomy ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Logo ticker={tile.ticker} logo={tile.logo} size={big ? 34 : 26} />
+                  <span style={{ fontFamily: MONO, fontSize: big ? 24 : 20, fontWeight: 500, color: C.ink }}>{tile.ticker}</span>
+                </div>
+                <span style={{ fontFamily: MONO, fontSize: big ? 40 : 24, fontWeight: 500, color: C.ink, letterSpacing: "-0.02em" }}>{mapPct(tile.weight)}</span>
+              </div>
+            ) : logoOnly ? (
+              <Logo ticker={tile.ticker} logo={tile.logo} size={Math.min(30, Math.floor(Math.min(rect.w, rect.h) - 14))} />
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const TILE_FILL: Record<OgVerdict["tone"], string> = { bad: "#f6e1dd", good: "#e2eee5", flat: C.card };
+
+function CheckupCard({ card }: { card: OgCheckupCard }) {
+  const rows = card.rows.slice(0, 4);
+  const spread = card.spread;
+  return (
+    <Frame eyebrow={card.eyebrow} path={card.path} footnote={card.footnote}>
+      <div style={{ display: "flex", gap: 22, paddingTop: 24, paddingBottom: 22, flexGrow: 1 }}>
+        <MapTiles tiles={card.tiles} width={540} height={420} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 14, width: 510, flexShrink: 0 }}>
+          <div style={{ display: "flex", flexDirection: "column", background: C.ink, color: C.page, borderRadius: 18, padding: "16px 22px" }}>
+            <span style={{ fontSize: 21, opacity: 0.72 }}>
+              {card.unit === "stocks" ? `${card.holdings} ${card.holdings === 1 ? "holding that behaves" : "holdings that behave"} like` : `${card.holdings} ${card.holdings === 1 ? "holding" : "holdings"}, spread like`}
+            </span>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 12 }}>
+              <span style={{ fontFamily: MONO, fontSize: 72, fontWeight: 500, letterSpacing: "-0.04em", lineHeight: 1.02 }}>{card.bets}</span>
+              <span style={{ fontSize: 28, opacity: 0.75, paddingBottom: 8 }}>{card.unit}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+              {spread ? (
+                <div style={{ display: "flex", fontSize: 19, fontWeight: 600, color: "#ffffff", background: spread.tone === "bad" ? C.down : spread.tone === "good" ? C.up : C.muted, borderRadius: 999, padding: "2px 12px" }}>
+                  {spread.word}
+                </div>
+              ) : null}
+              {card.spBets ? <span style={{ fontFamily: MONO, fontSize: 18, opacity: 0.72 }}>{`S&P ${card.spBets}`}</span> : null}
+              {card.lean ? <div style={{ display: "flex", fontSize: 19, fontWeight: 600, border: "1.5px solid #6f675a", borderRadius: 999, padding: "1px 12px" }}>{card.lean}</div> : null}
+            </div>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
+            {rows.map((row, index) => {
+              const tone = row.verdict?.tone ?? "flat";
+              const wide = rows.length % 2 === 1 && index === rows.length - 1;
+              return (
+                <div
+                  key={row.label}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    width: wide ? 510 : 248,
+                    height: 112,
+                    background: TILE_FILL[tone],
+                    border: `1.5px solid ${C.border}`,
+                    borderRadius: 18,
+                    padding: "10px 16px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span style={{ fontSize: 18, color: C.muted }}>{row.label}</span>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      {row.logos.map((item) => (
+                        <Logo key={item.ticker} ticker={item.ticker} logo={item.logo} size={22} />
+                      ))}
+                    </div>
+                  </div>
+                  <span style={{ fontFamily: MONO, fontSize: 38, fontWeight: 500, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{row.figure}</span>
+                  {row.verdict ? (
+                    <span style={{ fontSize: 18, fontWeight: 600, color: tone === "bad" ? C.down : tone === "good" ? C.up : C.ink }}>{row.verdict.word.replace(/×/g, "x")}</span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
 export function OgCardView({ card }: { card: OgCard }) {
   switch (card.kind) {
     case "read":
@@ -819,5 +955,7 @@ export function OgCardView({ card }: { card: OgCard }) {
       return <TextCard card={card} />;
     case "holdings":
       return <HoldingsCard card={card} />;
+    case "checkup":
+      return <CheckupCard card={card} />;
   }
 }

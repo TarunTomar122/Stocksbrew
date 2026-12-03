@@ -35,6 +35,15 @@ export type SectorShare = {
   names: SectorName[];
 };
 
+/** One tile of the money map: a company (or a line as typed) and its sector label. */
+export type ConcentrationTile = Weighted & {
+  sector: string;
+  /** A fund line counted as typed: the check-up then says "equal bets", not "stocks". */
+  fund?: boolean;
+  /** False when we have no stock page for it (set when the page loads): drawn without a link. */
+  page?: false;
+};
+
 export type ConcentrationModule = {
   /** "look-through": funds opened into their companies. "as-typed": each line as the person entered it. */
   basis: "look-through" | "as-typed";
@@ -52,6 +61,8 @@ export type ConcentrationModule = {
     asOf: string | null;
   };
   sectors: SectorShare[];
+  /** The biggest lines (or companies, funds opened), biggest first, with their sector: the treemap's tiles. */
+  tiles: ConcentrationTile[];
   /** Money we cannot place in a company (funds we cannot open, cash inside funds). */
   unplacedPct: number;
   coveragePct: number;

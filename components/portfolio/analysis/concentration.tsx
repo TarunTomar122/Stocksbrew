@@ -1,80 +1,46 @@
 import Link from "next/link";
+import type * as React from "react";
 
 import { SectorIcon } from "@/components/oa/sector-icon";
-import { VsBar } from "@/components/oa/kit/vs-bar";
 import { StockLogo } from "@/components/stock-logo";
-import type { ConcentrationModule, SectorName } from "@/lib/portfolio-analysis/types";
+import type { ConcentrationModule, PortfolioAnalysis, SectorName } from "@/lib/portfolio-analysis/types";
 
-import { ChartCard, FigureCard, Module, NUM, SPAN, Tick, pct } from "./parts";
+import { Checkup } from "./checkup";
+import { sectorTint } from "@/lib/portfolio-analysis/money-map";
 
-/** One sector row from `sm` (a phone's row is two lines, the names under the sector). */
-const ROW_PX = 36;
-/** The three figures stacked, less the sectors card's own head: what the rows must at least fill to sit beside them. */
-const BESIDE_PX = 288;
+import { MoneyMap } from "./money-map";
+import { ChartCard, Module, NUM, SPAN, pct } from "./parts";
 
 /**
- * How the money sits: the sectors table (7 columns) beside the three figures stacked (5), both ending level. The
- * figures set the row's height and the sector list fills the rest of its card, scrolling inside past that, so the
- * table goes beside the figures only when its rows reach that far (with the S&P 500's sectors there are always ten
- * or eleven). Fewer rows, or fewer figures, and the figures sit in a row above the table across the page. On a
- * phone the figures come first.
+ * How the money sits (owner, Dec 3: "more visual, easy to follow, shareable"): the money map (7 columns), a treemap of
+ * the biggest holdings, beside the check-up (5), both ending level; then the sectors across the page, each with its
+ * tint from the map. On a phone the map comes first. No bars: every comparison is a figure and a verdict word.
  */
-export function Concentration({ module, example }: { module: ConcentrationModule; example: boolean }) {
-  const sp = module.sp;
-  const lines = module.basis === "look-through" ? "companies" : "holdings";
-  const spread = module.equalBets >= 9.95 ? Math.round(module.equalBets).toString() : module.equalBets.toFixed(1);
-  const sectors = module.sectors.length > 0;
-  const count = (module.largest ? 1 : 0) + (module.top5Tickers.length > 1 ? 2 : 0);
-  const footer = module.unplacedPct >= 0.5;
-  const beside = sectors && count === 3 && module.sectors.length * ROW_PX + (footer ? 33 : 0) >= BESIDE_PX;
-  const row = count === 3 ? "sm:grid-cols-3" : count === 2 ? "sm:grid-cols-2" : "";
-  const fill = beside ? "lg:flex-1" : "";
+export function Concentration({
+  module,
+  analysis,
+  example,
+  share,
+}: {
+  module: ConcentrationModule;
+  analysis: PortfolioAnalysis;
+  example: boolean;
+  share?: React.ReactNode;
+}) {
+  const tiles = module.tiles ?? [];
   return (
     <Module id="concentration" title={example ? "How the money sits" : "How your money sits"}>
-      <div className={`grid min-w-0 grid-cols-1 gap-3 lg:gap-4 ${beside ? `${SPAN[5]} lg:order-2 lg:flex lg:flex-col` : `${SPAN[12]} ${row}`}`}>
-      {module.largest ? (
-        <FigureCard
-          className={fill}
-          label={
-            <span className="inline-flex items-center gap-1.5">
-              Largest <Tick ticker={module.largest.ticker} size={16} />
-            </span>
-          }
-          figure={pct(module.largest.weight)}
+      {tiles.length > 0 ? (
+        <ChartCard
+          title={module.basis === "look-through" ? "By company" : "By holding"}
+          className={`${SPAN[7]} lg:self-stretch`}
+          aside={<span>Size is share of the money</span>}
         >
-          {/* Against the S&P 500's largest as two bars (owner VISUALS CHECK), not a sentence with a second number. */}
-          {sp.largest ? (
-            <VsBar value={module.largest.weight} versus={sp.largest.weight} labels={[module.largest.ticker, `S&P ${sp.largest.ticker}`]} format={(n) => pct(n)} className="mt-1 w-full" />
-          ) : null}
-        </FigureCard>
+          <MoneyMap tiles={tiles} className="h-[260px] lg:h-auto lg:min-h-[300px] lg:flex-1" />
+        </ChartCard>
       ) : null}
-      {module.top5Tickers.length > 1 ? (
-      <FigureCard
-        className={fill}
-        label={`Top ${Math.min(5, module.top5Tickers.length)} ${lines} together`}
-        figure={pct(module.top5)}
-      >
-        {sp.top5 !== null ? <VsBar value={module.top5} versus={sp.top5} labels={["Mix", "S&P"]} format={(n) => pct(n)} className="mt-1 w-full" /> : null}
-        <span className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1">
-          {module.top5Tickers.map((ticker) => (
-            <Tick key={ticker} ticker={ticker} size={14} />
-          ))}
-        </span>
-      </FigureCard>
-      ) : null}
-      {module.top5Tickers.length > 1 ? (
-        <FigureCard
-          className={fill}
-          label="Spread like"
-          figure={`${spread} equal bets`}
-        >
-          {sp.equalBets !== null ? (
-            <VsBar value={module.equalBets} versus={sp.equalBets} labels={["Mix", "S&P"]} format={(n) => (n >= 9.95 ? `${Math.round(n)}` : n.toFixed(1))} className="mt-1 w-full" />
-          ) : null}
-        </FigureCard>
-      ) : null}
-      </div>
-      {sectors ? <Sectors module={module} beside={beside} /> : null}
+      <Checkup analysis={analysis} share={share} className={`${tiles.length > 0 ? SPAN[5] : SPAN[12]} lg:self-stretch`} />
+      {module.sectors.length > 0 ? <Sectors module={module} /> : null}
     </Module>
   );
 }
@@ -83,10 +49,10 @@ export function Concentration({ module, example }: { module: ConcentrationModule
  * Sectors as a compact table: the share of the money, the S&P 500's, and two or three names per row, the person's
  * own in a solid chip and the S&P 500's largest (for a sector they skip or hold far less of) in a dashed one. The
  * names cell is one line tall and clips whole chips that do not fit, so a narrow card shows fewer, never half of one.
- * Beside the figures the card takes the row's height (`h-0` plus `min-h-full`: it adds nothing to the height and
- * then fills it) and the list scrolls inside past that. On a phone the names go under the sector name.
+ * Across the page the rows run in two halves side by side; each sector's square is its tint on the money map. On a
+ * phone the names go under the sector name.
  */
-function Sectors({ module, beside }: { module: ConcentrationModule; beside: boolean }) {
+function Sectors({ module }: { module: ConcentrationModule }) {
   const rows = module.sectors;
   const anySp = rows.some((row) => row.spPct !== null);
   // Results cached before the names were added have none: the column then stays out.
@@ -100,25 +66,40 @@ function Sectors({ module, beside }: { module: ConcentrationModule; beside: bool
   // Names under the sector on a phone (second line, all three columns), their own column from `sm`.
   const youCol = anyNames ? "col-start-2 row-start-1 sm:col-start-3" : "";
   const spCol = anyNames ? "col-start-3 row-start-1 sm:col-start-4" : "";
-  const list = beside
-    ? "max-lg:max-h-[24rem] lg:min-h-0 lg:flex-1"
-    : "max-h-[24rem] sm:max-h-[20.25rem]";
+  const list = "max-h-[24rem] sm:max-h-[20.25rem]";
+  // Across the page the rows run in two halves side by side (owner rule 4: no empty middle in a wide table), filled
+  // down the first half, then the second.
+  const halves = rows.length >= 6;
+  const perHalf = Math.ceil(rows.length / 2);
+  const head = (
+    <>
+      <span>Sector</span>
+      {anyNames ? <span className="max-sm:hidden">{anyIdeas ? "Yours / Ideas" : "Yours"}</span> : null}
+      <span className={`${youCol} text-right`}>You</span>
+      <span className={`${spCol} text-right`}>{anySp ? "S&P 500" : ""}</span>
+    </>
+  );
   return (
     <ChartCard
-      title={module.basis === "look-through" ? "Sectors, funds opened" : "Sectors"}
+      title="Sectors"
       flush
-      className={beside ? `${SPAN[7]} lg:order-1 lg:h-0 lg:min-h-full` : SPAN[12]}
+      className={SPAN[12]}
     >
-      <div className={`${grid} border-b border-oa-border px-4 py-1.5 text-[12px] leading-4 text-oa-muted-fg`}>
-        <span>Sector</span>
-        {anyNames ? <span className="max-sm:hidden">{anyIdeas ? "Yours / Ideas" : "Yours"}</span> : null}
-        <span className={`${youCol} text-right`}>You</span>
-        <span className={`${spCol} text-right`}>{anySp ? "S&P 500" : ""}</span>
+      <div className={`border-b border-oa-border px-4 py-1.5 text-[12px] leading-4 text-oa-muted-fg ${halves ? "lg:grid lg:grid-cols-2 lg:gap-x-10" : ""}`}>
+        <div className={grid}>{head}</div>
+        {halves ? <div className={`${grid} max-lg:hidden`}>{head}</div> : null}
       </div>
-      <ul className={`${list} overflow-y-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
+      <ul
+        className={`${list} overflow-y-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+          halves ? "lg:grid lg:max-h-none lg:grid-flow-col lg:grid-cols-2 lg:grid-rows-[repeat(var(--half),2.25rem)] lg:gap-x-10" : ""
+        }`}
+        style={halves ? ({ "--half": perHalf } as React.CSSProperties) : undefined}
+      >
         {rows.map((row) => (
           <li key={row.sector} className={`${grid} gap-y-1 py-1.5 sm:h-9 sm:py-0`}>
             <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 text-oa-fg" title={row.sector}>
+              {/* The sector's tint on the money map, so the table doubles as its key. */}
+              <span aria-hidden="true" className="size-2.5 shrink-0 rounded-[3px]" style={{ background: sectorTint(row.sector) }} />
               <SectorIcon id={row.sector} size={15} />
               <span className="truncate">{row.sector}</span>
             </span>

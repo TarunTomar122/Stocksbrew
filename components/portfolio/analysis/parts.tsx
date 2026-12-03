@@ -1,8 +1,8 @@
 import Link from "next/link";
 import * as React from "react";
 
-import { PairBar } from "@/components/oa/kit/tone";
 import { StockLogo } from "@/components/stock-logo";
+import type { Verdict } from "@/lib/portfolio-analysis/verdicts";
 
 /**
  * The analysis page's building blocks. Each module is a 12-column grid that fills the page frame (90rem at most,
@@ -96,8 +96,8 @@ export type Cell = {
   figure: React.ReactNode;
   line?: React.ReactNode;
   tone?: number | null;
-  /** The figure against another as two named bars on one scale, under the line (owner VISUALS CHECK). */
-  pair?: { value: number; versus: number; labels: [string, string]; texts: [string, string] };
+  /** The S&P 500's own figure in words and what it means, under the figure (no bars: owner, Dec 3). */
+  vs?: { text: string; verdict?: Verdict | null };
 };
 
 /**
@@ -114,9 +114,9 @@ export function FigureStrip({ cells, cols, label, className = "" }: { cells: Cel
             <dt className="text-[12.5px] leading-4 text-oa-muted-fg">{cell.label}</dt>
             <dd className={`${NUM} text-[28px] font-medium leading-9 tracking-[-0.01em] ${cell.tone === undefined ? "text-oa-fg" : toneClass(cell.tone)}`}>{cell.figure}</dd>
             {cell.line ? <dd className="text-[13px] leading-[18px] text-oa-muted-fg">{cell.line}</dd> : null}
-            {cell.pair ? (
-              <dd className="mt-1">
-                <PairBar value={cell.pair.value} versus={cell.pair.versus} labels={cell.pair.labels} texts={cell.pair.texts} className="w-full" />
+            {cell.vs ? (
+              <dd>
+                <VsLine text={cell.vs.text} verdict={cell.vs.verdict} />
               </dd>
             ) : null}
           </div>
@@ -199,6 +199,31 @@ export function Key({ color, children, line = false }: { color: string; children
     <span className="inline-flex items-center gap-1.5">
       <span aria-hidden="true" className={line ? "inline-block h-[2px] w-3 rounded-full" : "inline-block size-2.5 rounded-[2px]"} style={{ background: color }} />
       {children}
+    </span>
+  );
+}
+
+const VERDICT_TONE: Record<Verdict["tone"], string> = {
+  good: "bg-[color-mix(in_srgb,var(--signal-bullish)_12%,transparent)] text-[color:var(--signal-bullish)]",
+  bad: "bg-[color-mix(in_srgb,var(--signal-bearish)_11%,transparent)] text-[color:var(--signal-bearish)]",
+  flat: "bg-oa-bg text-oa-fg",
+};
+
+/** A verdict word in a small pill: green when it reads well, red when it does not, plain when it is a fact. */
+export function VerdictChip({ verdict, className = "" }: { verdict: Verdict; className?: string }) {
+  return (
+    <span className={`inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-[12.5px] font-medium leading-4 ${VERDICT_TONE[verdict.tone]} ${className}`}>
+      {verdict.word}
+    </span>
+  );
+}
+
+/** The S&P 500's own figure as plain text beside the verdict, in place of a pair of bars. */
+export function VsLine({ text, verdict }: { text: string; verdict?: Verdict | null }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {verdict ? <VerdictChip verdict={verdict} /> : null}
+      {text ? <span className={`${NUM} text-[12.5px] leading-4 text-oa-muted-fg`}>{text}</span> : null}
     </span>
   );
 }
