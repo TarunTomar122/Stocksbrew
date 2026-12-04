@@ -224,8 +224,8 @@ Newest first. One entry per tick: what changed, what was verified (with screensh
   sentiment flip) each load all 48k news enrichments (~0.9 GB a copy, measured) and the job ran all four at once. At
   22:01 yesterday that met a PerplexityBot burst and the Trace pipeline: 6 page loads gave up at 18-30 s, 2 aborted
   renders. Fix: backend/cloudrun/jobs/market_discovery_job.py runs them one after another (heat list first, the one
-  the app reads), each capped at 15 min so a stuck one can't hold up the rest; nothing waits on them, so ~4 min
-  instead of ~2 is free. Quality pass: no ordering dependency between them (open_anomalies_job already runs them in
+  the app reads), each capped at 15 min so a stuck one can't hold up the rest. Ran it on the VPS at 07:13: all 4 ok
+  (heat list 907 rows), 1 min 37 s, peak 1.9 GB (cgroup, page cache included) against 2.7 GB. Quality pass: no ordering dependency between them (open_anomalies_job already runs them in
   this order), units are oneshot with no timeout, targeted backend tests 13 passed.
 - Traffic: 28.2k requests, 0 x 5xx, 40 slow (>5 s, 0.14%), 1.3k 403, 341 x 429. People: 18 slow, 5 of them the 22:01
   stall, 5 /api/watchlist/refresh (12-14 s rebuild of a 13-stock list, same as Dec 1's 11 s). Crawlers:
