@@ -214,6 +214,38 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-04 07:00 UTC: daily health check
+- Ops health: 288 runs, 0 green, 286 warn, 2 red, 0 alert emails. Every run warns on System disk (6.1-6.9 GB free,
+  6.2 GB now: flat since yesterday, not the -1.4 GB a day of Dec 2-3). Red: Swap with memory waits 25.4% at 10:25 (the
+  LocalDB backup's quick_check on sdb, see below) and Home page no answer in 15 s at 16:10 (one run). Other warns:
+  Response time 6 runs (10:30-10:40, 22:05-22:15), Swap waits 3 more (5-14%).
+- 22:01 stall (also Dec 2 22:01): tikrr-market-discovery-close peaks at 2.7 GB every run (15:30 and 22:00, every day
+  since at least Nov 26), with ~3.3 GB available on the box. Three of its four builders (heat list, divergence,
+  sentiment flip) each load all 48k news enrichments (~0.9 GB a copy, measured) and the job ran all four at once. At
+  22:01 yesterday that met a PerplexityBot burst and the Trace pipeline: 6 page loads gave up at 18-30 s, 2 aborted
+  renders. Fix: backend/cloudrun/jobs/market_discovery_job.py runs them one after another (heat list first, the one
+  the app reads), each capped at 15 min so a stuck one can't hold up the rest; nothing waits on them, so ~4 min
+  instead of ~2 is free. Quality pass: no ordering dependency between them (open_anomalies_job already runs them in
+  this order), units are oneshot with no timeout, targeted backend tests 13 passed.
+- Traffic: 28.2k requests, 0 x 5xx, 40 slow (>5 s, 0.14%), 1.3k 403, 341 x 429. People: 18 slow, 5 of them the 22:01
+  stall, 5 /api/watchlist/refresh (12-14 s rebuild of a 13-stock list, same as Dec 1's 11 s). Crawlers:
+  meta-webindexer 6.8k, KeenableBot 4.2k, meta-externalagent 1.6k (796 refused filter views), Perplexity 1.1k, Linkup
+  0.5k, Amazonbot 0.5k, OAI-SearchBot 0.5k. No new endless URL shape.
+- /stock/null: 173 today, 116 yesterday, first seen Nov 30. All meta-webindexer's renderer (Sec-Fetch-Dest image,
+  referer a stock page); our HTML has no null src and a headless load at desktop and phone sizes makes no such
+  request. 404 in 0.1 s, so left alone.
+- App errors: only the usual time-boxed sections (agent-watch, landing book/ideas, landing agent, 4 serve-doc read
+  timeouts), ~340 in 24 h as the days before. LocalDB: no errors, /health 200 in 2 ms; restarted by needrestart at
+  06:36:56 after the openssl security update (with trace-localdb), back in under a second.
+- Web: 65814e40 live since 18:39 Dec 3, 0 restarts, no OOM, 515/553 MB. Box: memory pressure avg300 0.09%, swap full
+  (Firecrawl), load ~1, sdb 58%, up 99 days, nothing over 0.6 GB. needrestart interpscan still 0.
+  Failed units: only dnsmasq (not ours). All 45 tikrr timers ran, no failed tikrr jobs, no freshness warns.
+- Backup Dec 3 ok (789 MB) but staged on sdb (root under ~8 GB free): 2 h 31 min, 2 h 23 of it the quick_check
+  reading at sdb speed, which is the 10:25 swap red and 10:30-10:40 slow answers. Today's 08:30 run does the same.
+- Open for the owner: root disk 92% (6.2 GB free). It stopped falling, but until ~2 GB more is freed every backup
+  stages on sdb and drags the box for 2.5 h each morning. Biggest non-stocksbrew things on root are in the Dec 3
+  entry. xrdp still open to the internet.
+
 ### 2026-12-03 07:00 UTC: daily health check
 - Ops health: 288 runs, 0 green, 285 warn, 3 red, 0 alert emails. Every run warns on System disk (7.7 GB free at
   07:05 Dec 2, 6.3 GB now). Red: Swap with memory waits at 19:55 (21.6% of a minute) and 03:35 (47.9%), Memory 0.3 GB

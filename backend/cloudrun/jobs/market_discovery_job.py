@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import subprocess
 import sys
+
+BUILDER_TIMEOUT_S = 900
 
 
 def main() -> None:
@@ -21,6 +22,14 @@ def main() -> None:
         "--price-universe",
         args.universe,
     ]
+    # Run these one at a time. Heat list, divergence and sentiment flip each load
+    # every stored news enrichment (~48k articles, ~0.9 GB per process). Side by
+    # side, the 10:30 and 17:00 ET runs peaked at 2.7 GB with ~3.3 GB available,
+    # and the 22:01 UTC page-load stalls on Dec 2 and Dec 3 lined up with them.
+    # Nothing waits on these, so the extra ~2 minutes is fine. Heat list goes
+    # first: it is the only one the app reads (lib/heat.ts). Each gets at most
+    # BUILDER_TIMEOUT_S so a stuck one can't hold up the rest; a killed builder
+    # leaves its previous output in place.
     commands = [
         [sys.executable, "-m", "backend.scripts.build_heat_list", *market_only, *universe_pair],
         [sys.executable, "-m", "backend.scripts.build_interesting_stocks", *market_only, *universe_pair],
@@ -28,16 +37,15 @@ def main() -> None:
         [sys.executable, "-m", "backend.scripts.build_sentiment_flip", *market_only, *universe_pair],
     ]
     failures: list[str] = []
-    with ThreadPoolExecutor(max_workers=len(commands)) as executor:
-        futures = {
-            executor.submit(subprocess.run, command, check=False): command
-            for command in commands
-        }
-        for future in as_completed(futures):
-            command = futures[future]
-            result = future.result()
-            if result.returncode != 0:
-                failures.append(" ".join(command))
+    for command in commands:
+        try:
+            result = subprocess.run(command, check=False, timeout=BUILDER_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            print(f"timed out after {BUILDER_TIMEOUT_S}s: {command[2]}", flush=True)
+            failures.append(" ".join(command))
+            continue
+        if result.returncode != 0:
+            failures.append(" ".join(command))
     print(
         {
             "run_id": args.run_id,
