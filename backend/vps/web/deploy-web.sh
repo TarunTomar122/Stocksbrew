@@ -2,8 +2,8 @@
 # Build the web app on this machine (the VPS has too little memory to build) and ship it to the VPS.
 #   bash backend/vps/web/deploy-web.sh [git-ref]      default: HEAD; it must contain origin/main (ALLOW_STALE=1 skips)
 # Needs: ssh alias "vps", the production env at $WEB_ENV (default ~/.config/tikrr/web.env, mode 600; it holds
-# NEXT_PUBLIC_* values, which are baked into the build). Keeps the last 5 releases; rollback = point
-# /opt/tikrr-web/current at an older one and restart tikrr-web.
+# NEXT_PUBLIC_* values, which are baked into the build). Keeps the last 2 releases; rollback = point
+# /opt/tikrr-web/current at the older one and restart tikrr-web.
 set -euo pipefail
 REF="${1:-HEAD}"
 WEB_ENV="${WEB_ENV:-$HOME/.config/tikrr/web.env}"
@@ -54,8 +54,10 @@ rsync -a --delete "$OUT/" "vps:/opt/tikrr-web/releases/$SHA/"
 # The last line loads sharp from the release the way the server does, so a broken swap fails the deploy here.
 ssh vps "set -e; REL=/opt/tikrr-web/releases/$SHA; T=\$(mktemp -d); cd \$T && npm init -y >/dev/null && npm install --no-audit --no-fund --os=linux --cpu=x64 --libc=glibc sharp@$SHARP >/dev/null; rm -rf \$REL/node_modules/sharp \$REL/node_modules/@img; cp -R \$T/node_modules/sharp \$T/node_modules/@img \$REL/node_modules/; mkdir -p \$REL/node_modules/sharp/node_modules; for dep in semver detect-libc; do cp -R \$T/node_modules/\$dep \$REL/node_modules/sharp/node_modules/; done; rm -rf \$T; cd \$REL && /usr/local/bin/node -e \"require('sharp'); console.log('sharp loads')\""
 # Swap in the new release one instance at a time, so Varnish always has one ready backend (no downtime). Keeps the
-# three newest builds (this one and two to roll back to): each is ~1 GB of a system disk that sat at 12% free on Nov 16.
-ssh vps "set -e; ln -sfn /opt/tikrr-web/releases/$SHA /opt/tikrr-web/current; for port in 3000 3001; do sudo systemctl restart tikrr-web@\$port; for i in \$(seq 1 60); do curl -s -o /dev/null --max-time 2 http://localhost:\$port/robots.txt && break; sleep 1; done; done; ls -1dt /opt/tikrr-web/releases/* | tail -n +4 | xargs -r rm -rf"
+# two newest builds plus the one this deploy replaced (after a manual rollback that is the good one, not the newest):
+# each is ~0.9 GB of a system disk that sat at 12% free on Nov 16 and 4.1 GB free on Dec 5. Anything older: rebuild it
+# with ALLOW_STALE=1.
+ssh vps "set -e; PREV=\$(readlink -f /opt/tikrr-web/current || true); ln -sfn /opt/tikrr-web/releases/$SHA /opt/tikrr-web/current; for port in 3000 3001; do sudo systemctl restart tikrr-web@\$port; for i in \$(seq 1 60); do curl -s -o /dev/null --max-time 2 http://localhost:\$port/robots.txt && break; sleep 1; done; done; ls -1dt /opt/tikrr-web/releases/* | tail -n +3 | grep -vxF -e /opt/tikrr-web/releases/$SHA -e \"\$PREV\" | xargs -r rm -rf"
 # The cached pages and API answers came from the old build (its HTML names the old build's script files): drop
 # everything but the content-hashed build files, which both builds can still serve.
 ssh vps "curl -s -o /dev/null -w 'varnish ban %{http_code}\n' -X BAN -H 'X-Ban-Url: ^/(?!_next/static/)' http://127.0.0.1:6081/"

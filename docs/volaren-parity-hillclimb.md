@@ -214,6 +214,37 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-05 07:00 UTC: daily health check
+- Ops health: 288 runs, 0 green, 288 warn, 0 red, 0 alert emails (first day without a red since Dec 1). Every run
+  warns on System disk: 6.1 GB free at 07:00 Dec 4, 4.1 GB at 07:00 today. Other warns: Swap waits 9 runs (5.5-13.2%,
+  most 13:45-15:00 and 18:05-21:45), Stock page 5 and Home page 3 slow probes (2.3-5.1 s), Response time 3 (11:35-11:45),
+  Load 13.6 once at 13:50, Memory 1.1 GB once at 21:15.
+- Yesterday's discovery fix held: the 22:00 timer run of market-discovery-close peaked at 1.6 GB (2.7 GB before the
+  fix, 1.9 GB in yesterday's manual test) in 1 min 42 s, and no 22:01 stall this time.
+- Disk: the 2 GB lost in a day is mostly other projects' deploys on Dec 4 (Trace web 3 blogrss releases ~0.45 GB at
+  09:09-09:21, Garden 2 releases ~0.7 GB), plus logs. Their release folders now hold 4.2 GB (Trace web, 21 releases)
+  and 2.7 GB (Garden, 8). Ours: backend/vps/web/deploy-web.sh kept three ~0.9 GB builds (its header said five); now it
+  keeps the two newest plus the build a deploy replaced (so a manual rollback survives the next deploy). Removed the oldest one
+  (f0cf701f) by the same rule: 5.0 GB free. LocalDB is 5.3 GB (4.94 GiB, +~10k docs a day), not the cause.
+- Traffic: 44.7k requests (28.2k yesterday), 0 x 5xx, 81 slow (>5 s, 0.18%), 1.2k 403, 1.0k 429. The 429s are a
+  secrets scanner (truncated Windows UA, /.env, /config/aws.yml...), 961 of them. Crawlers: meta-webindexer 11.6k (8.3k
+  200s, mostly logos and share images), KeenableBot 3.1k (half 301s again), ShapBot 1.7k (already the "parallel"
+  family), Perplexity 1.4k, meta-externalagent 0.9k. No new endless URL shape.
+- Slow for people: 27 of the 81 slow requests (the rest are bots), and 14 of them the screener's "Show all" (n=970): 5.3 s and 3.9 MB of HTML
+  every time, measured on 3001 (n=100 is 0.4 s / 0.6 MB, n=500 2.0 s / 2.1 MB), so it is linear in rows: the client
+  results table is server-rendered twice (desktop table and phone list) with a sparkline per row. Not touched in a
+  health check; worth a speed tick (render the first ~100 and the rest on the client, or drop "Show all").
+- App errors: only the usual time-boxed sections (agent-watch, landing book/ideas/reasons, landing agent, 11 serve-doc
+  read timeouts, 3 aborted renders), ~400 in 24 h. LocalDB: no errors, /health 200 in 5 ms.
+- Web: 65814e40 since 18:39 Dec 3, 0 restarts, no OOM, 579/781 MB. Box: memory pressure avg300 0.19%, swap full
+  (Firecrawl), load ~0.9, sdb 58%, up 100 days, nothing over 0.72 GB. needrestart interpscan still 0. Failed units:
+  only dnsmasq (not ours). All 45 tikrr timers ran, every tikrr job's last result success, no freshness warns.
+  Backup Dec 4 ok (796 MB), staged on sdb again (2 h 17 min); today's 08:30 run will too (needs ~8 GB free on root).
+- Open for the owner: root disk 94% (5.0 GB free). Old releases of Trace web (/srv/trace-web/releases, 4.2 GB, 21
+  folders) and Garden (/srv/tarat-garden/releases, 2.7 GB, 8 folders) are the quickest win; with ~3 GB back the
+  backup stages on root again and the 2 h+ morning drag goes away. Not ours to delete. xrdp still open to the
+  internet.
+
 ### 2026-12-04 07:00 UTC: daily health check
 - Ops health: 288 runs, 0 green, 286 warn, 2 red, 0 alert emails. Every run warns on System disk (6.1-6.9 GB free,
   6.2 GB now: flat since yesterday, not the -1.4 GB a day of Dec 2-3). Red: Swap with memory waits 25.4% at 10:25 (the
