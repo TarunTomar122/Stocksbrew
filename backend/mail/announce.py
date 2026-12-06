@@ -21,14 +21,13 @@ KIND = "news_23_5"
 DEDUPE_KEY = "news_23_5_2026-12"
 START = datetime(2026, 12, 6, 21, 0, tzinfo=ET)
 
-# A trading day from the overnight start, in hours, with each block's colour: the new overnight block in copper. Mid
-# tones only, so every block shows on the light card and on a dark-mode one (no dark-mode override reaches them).
-DAY = [
-    ("Overnight", "9 PM to 4 AM", 7.0, t.COPPER, "New"),
-    ("Pre-market", "4 to 9:30 AM", 5.5, "#dfb48c", ""),
-    ("Regular hours", "9:30 AM to 4 PM", 6.5, "#857660", ""),
-    ("After hours", "4 to 8 PM", 4.0, "#dfb48c", ""),
-    ("Pause", "8 to 9 PM", 1.0, t.BAR_FLAT, ""),
+# The sessions, New York time (Nasdaq and NYSE Arca's 23/5 schedule). The overnight one is the new one.
+HOURS = [
+    ("Overnight (new)", "9 PM to 4 AM, Sunday night to Thursday night"),
+    ("Pre-market", "4 AM to 9:30 AM"),
+    ("Regular session", "9:30 AM to 4 PM"),
+    ("After hours", "4 PM to 8 PM"),
+    ("Break", "8 PM to 9 PM, Monday to Thursday"),
 ]
 
 
@@ -46,45 +45,31 @@ def tickers_from_ids(ids: list[object]) -> list[str]:
 
 
 def _yours(tickers: list[str]) -> str:
-    """"NVDA, AAPL and 3 more of your stocks" (never more than two named)."""
+    """"Your stocks, including NVDA, AAPL and 39 others, ..." (never more than two named)."""
     if len(tickers) == 1:
-        return f"{tickers[0]} can now move while you sleep."
-    if len(tickers) == 2:
-        return f"{tickers[0]} and {tickers[1]} can now move while you sleep."
-    return f"{tickers[0]}, {tickers[1]} and {len(tickers) - 2} more of your stocks can now move while you sleep."
+        named = tickers[0]
+    elif len(tickers) == 2:
+        named = f"{tickers[0]} and {tickers[1]}"
+    else:
+        rest = len(tickers) - 2
+        named = f"{tickers[0]}, {tickers[1]} and {rest} {'other' if rest == 1 else 'others'}"
+    return f"That means your stocks, including {named}, can now change price while you sleep."
 
 
-def _day_strip() -> tuple[str, str]:
-    """The trading day as one bar (each block as wide as its hours) and a key under it. Tables only, for Outlook."""
-    total = sum(hours for _, _, hours, _, _ in DAY)
-    cells = "".join(
-        f"<td width='{hours / total * 100:.1f}%' height='14' bgcolor='{color}' style='height:14px;background:{color};font-size:0;line-height:0'>&nbsp;</td>"
-        for _, _, hours, color, _ in DAY
-    )
-    bar = (
-        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' "
-        f"style='margin:6px 0 12px;border-collapse:separate;border-radius:7px;overflow:hidden'><tr>{cells}</tr></table>"
-    )
+def _hours_table() -> tuple[str, str]:
+    """The sessions as a plain two-column table with hairlines: no colours, no chart."""
     rows = []
-    for name, when, _, color, tag in DAY:
-        badge = (
-            f" <span style='display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:{t.COPPER_WASH};"
-            f"color:{t.COPPER};font-size:{t.TEXT_XS - 1}px;font-weight:700'>{kit.esc(tag)}</span>"
-            if tag else ""
-        )
+    for index, (name, when) in enumerate(HOURS):
+        top = f"border-top:1px solid {t.DIVIDER};" if index else ""
+        weight = 700 if index == 0 else 600
         rows.append(
             "<tr>"
-            # a cell, not a div: Outlook drops a div's size
-            "<td width='18' valign='middle' style='padding:5px 0'><table role='presentation' cellpadding='0' cellspacing='0'><tr>"
-            f"<td width='10' height='10' bgcolor='{color}' style='width:10px;height:10px;border-radius:3px;background:{color};font-size:0;line-height:0'>&nbsp;</td>"
-            "</tr></table></td>"
-            f"<td class='sbi' valign='middle' style='padding:5px 0;font-size:{t.TEXT_SM}px;font-weight:600;color:{t.INK}'>{kit.esc(name)}{badge}</td>"
-            f"<td class='sbm' align='right' valign='middle' style='padding:5px 0;font-size:{t.TEXT_SM}px;color:{t.MUTED};white-space:nowrap'>{kit.esc(when)} ET</td>"
+            f"<td class='sbi' valign='top' style='{top}padding:9px 12px 9px 0;font-size:{t.TEXT_SM}px;font-weight:{weight};color:{t.INK};white-space:nowrap'>{kit.esc(name)}</td>"
+            f"<td class='sbt' valign='top' style='{top}padding:9px 0;font-size:{t.TEXT_SM}px;line-height:1.45;color:{t.BODY}'>{kit.esc(when)}</td>"
             "</tr>"
         )
-    key = f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:0 0 6px'>{''.join(rows)}</table>"
-    text = "\n".join(f"- {name}: {when} ET{' (new)' if tag else ''}" for name, when, _, _, tag in DAY)
-    return bar + key, text
+    html_value = f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:0 0 10px'>{''.join(rows)}</table>"
+    return html_value, "\n".join(f"- {name}: {when}" for name, when in HOURS)
 
 
 def build_extended_hours(*, first_name: str = "", tickers: list[str] | None = None, has_stocks: bool | None = None,
@@ -100,29 +85,44 @@ def build_extended_hours(*, first_name: str = "", tickers: list[str] | None = No
     has_stocks = bool(tickers) if has_stocks is None else has_stocks
 
     doc = kit.Doc()
-    doc.h1("US stocks now trade 23 hours a day.")
-    hello = f"Hi {first_name}, quick one. " if first_name else ""
-    doc.p(f"{hello}{when}, Nasdaq and NYSE Arca keep US stocks trading through the night, Sunday to Friday.")
+    doc.h1("US stocks now trade 23 hours a day")
+    hello = f"Hi {first_name}. " if first_name else ""
+    doc.p(f"{hello}{when}, Nasdaq and NYSE Arca keep US stocks trading overnight, from Sunday night through Thursday night. "
+          "NYSE-listed stocks trade overnight on NYSE Arca, so it isn't only Nasdaq stocks.")
     if tickers:
-        doc.p(_yours(tickers), gap=18)
+        doc.p(_yours(tickers))
 
-    doc.h2("A trading day now", aside="New York time")
-    strip_html, strip_text = _day_strip()
-    doc.raw(strip_html, strip_text)
-    doc.p("Friday 8 PM to Sunday 9 PM stays closed, and so do the nights before market holidays.", muted=True, size=t.TEXT_SM)
+    doc.h2("The new hours", aside="New York time")
+    table_html, table_text = _hours_table()
+    doc.raw(table_html, table_text)
+    doc.p("Trading stops for the weekend at 8 PM on Friday and starts again at 9 PM on Sunday.", muted=True, size=t.TEXT_SM)
 
     doc.h2("What it means for you")
     points = [
-        ("News lands on a live market.", "Headlines at 11 PM or 2 AM now move the price right away, hours before pre-market."),
-        ("Night trading is thin.", "Fewer buyers and sellers means wider spreads and jumpier prices."),
-        ("Your broker decides.", "You can only trade overnight if your broker offers it. Check your broker's app."),
+        ("News now hits a live market.",
+         "When a company reports after the close or news breaks at midnight, the stock can trade on it right away. "
+         "By the time you wake up, the price may already reflect it."),
+        ("Overnight prices are less reliable.",
+         "Overnight trading is still under 1% of a day's volume. With so few buyers and sellers, the gap between the "
+         "buy and sell price is wider, and a handful of orders can move a stock a lot."),
+        ("Market orders don't work overnight.",
+         "The exchanges only accept limit orders in this session, so you have to set the highest price you'll pay or "
+         "the lowest you'll accept."),
+        ("Your broker has to offer it.",
+         "You trade the session through your broker, and each broker decides whether to offer it and for which stocks. "
+         "Robinhood, Schwab, Interactive Brokers and Webull already run overnight trading on selected stocks, and others "
+         "are adding it on their own timelines."),
+        ("Halts carry through the night.",
+         "If a stock is halted for news or for a split or merger, it stays halted for the whole overnight session and "
+         "only reopens when its main exchange opens it again, usually the next morning."),
     ]
     for head, body in points:
         doc.rich(f"<strong class='sbi' style='color:{t.INK}'>{kit.esc(head)}</strong> {kit.esc(body)}", f"{head} {body}")
 
     doc.note(
-        "Our calls, levels and the day's % change stay on regular-hours prices, so a thin 2 AM trade never flips a call.",
-        title="On stocksbrew",
+        "Our calls, price levels and each day's % change keep using regular-session prices, from 9:30 AM to 4 PM. "
+        "A single thin trade at 2 AM won't flip a call.",
+        title="What stays the same on stocksbrew",
     )
     if stop_url:
         doc.button("Open stocksbrew", kit.app_url("/"))
@@ -130,6 +130,7 @@ def build_extended_hours(*, first_name: str = "", tickers: list[str] | None = No
         doc.button("Open your watchlist" if has_stocks else "Add a stock you own", kit.app_url("/watchlist"))
 
     subject = "US stocks now trade 23 hours a day"
-    preheader = f"{when}. What changes for your stocks." if before else "What the overnight session changes for your stocks."
+    preheader = (f"{when}. Here's what changes for the stocks you own." if before
+                 else "Here's what the new overnight session changes for the stocks you own.")
     return kit.render(doc, kind=KIND, category="product", subject=subject, preheader=preheader,
                       unsubscribe_token=unsubscribe_token, dateline="Market news", stop_url=stop_url, reason=reason)

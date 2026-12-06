@@ -17,7 +17,7 @@ def test_says_tonight_on_launch_day_and_since_after_it():
 
 def test_names_two_stocks_at_most_and_uses_the_product_category():
     email = announce.build_extended_hours(first_name="Ada", tickers=["NVDA", "AAPL", "MSFT"])
-    assert "NVDA, AAPL and 1 more of your stocks" in email.text
+    assert "including NVDA, AAPL and 1 other," in email.text
     assert email.category == "product" and email.kind == announce.KIND
     assert "Hi Ada" in email.text and "Open your watchlist" in email.text
     plain = announce.build_extended_hours()
