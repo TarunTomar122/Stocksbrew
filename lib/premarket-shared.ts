@@ -50,7 +50,8 @@ export function marketClockParts(
     if (part.type === "year") parts.year = part.value;
     if (part.type === "month") parts.month = part.value;
     if (part.type === "day") parts.day = part.value;
-    if (part.type === "hour") parts.hour = part.value;
+    // hour12:false prints midnight as "24" on some engines; the session math needs 0-23.
+    if (part.type === "hour") parts.hour = part.value === "24" ? "00" : part.value;
     if (part.type === "minute") parts.minute = part.value;
     if (part.type === "second") parts.second = part.value;
   }

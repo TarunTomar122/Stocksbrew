@@ -83,6 +83,14 @@ export function getMarketStatusBannerCopy(session: MarketSessionState): MarketSt
         cta: { label: "See what's already moving", href: "/pulse" },
         state: "premarket",
       };
+    case "overnight":
+      return {
+        badge: "Overnight",
+        headline: "Overnight trading is on until 4 AM ET.",
+        quip: "Thin trading. Prices can jump on a few orders.",
+        cta: { label: "Catch up on what moved today", href: "/pulse" },
+        state: "overnight",
+      };
     case "afterhours":
       return {
         badge: "After hours",
@@ -114,7 +122,7 @@ export function marketStatusInlineText(session: MarketSessionState): string {
     case "afterhours":
       return `After hours · market opens in ${session.countdown}`;
     case "overnight":
-      return `Overnight trading · market opens in ${session.countdown}`;
+      return `Overnight trading · regular session opens in ${session.countdown}`;
     case "holiday":
       return `Closed for ${session.holidayName ?? "the holiday"} · opens in ${session.countdown}`;
     default:

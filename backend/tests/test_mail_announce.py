@@ -22,6 +22,8 @@ def test_names_two_stocks_at_most_and_uses_the_product_category():
     assert "Hi Ada" in email.text and "Open your watchlist" in email.text
     plain = announce.build_extended_hours()
     assert "of your stocks" not in plain.text and "Add a stock you own" in plain.text
+    india_only = announce.build_extended_hours(tickers=[], has_stocks=True)
+    assert "Open your watchlist" in india_only.text
 
 
 def test_signup_version_has_its_own_stop_link_and_no_settings():

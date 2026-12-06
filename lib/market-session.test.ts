@@ -246,7 +246,9 @@ describe("the next change of session (the stock and fund header)", () => {
     expect(sundayNight.kind).toBe("overnight");
     expect(sundayNight.overnightTonight).toBe(false);
     expect(sundayNight.next.kind).toBe("open");
-    expect(marketStatusInlineText(sundayNight)).toBe("Overnight trading · market opens in 12h 30m");
+    expect(marketStatusInlineText(sundayNight)).toBe("Overnight trading · regular session opens in 12h 30m");
+    expect(getMarketStatusBannerCopy(sundayNight)?.badge).toBe("Overnight");
+    expect(getMarketStatusBannerCopy(getMarketSessionState(et(2026, 12, 9, 20, 30)))).toBeNull(); // the 8-9 PM pause
     expect(getMarketSessionState(et(2026, 12, 7, 3, 59)).kind).toBe("overnight");
     expect(getMarketSessionState(et(2026, 12, 7, 4, 0)).kind).toBe("premarket");
     // Weeknights: after hours to 8 PM, an hour's pause, then overnight.
@@ -270,5 +272,10 @@ describe("the next change of session (the stock and fund header)", () => {
     expect(getMarketSessionState(et(2027, 1, 17, 12, 0)).overnightTonight).toBe(false);
     expect(getMarketSessionState(et(2027, 1, 18, 12, 0)).overnightTonight).toBe(true);
     expect(getMarketSessionState(et(2027, 1, 18, 21, 30)).kind).toBe("overnight");
+    // Thanksgiving 2027's evening trades into the Friday half day; Thursday night into Friday trades too.
+    expect(getMarketSessionState(et(2027, 11, 25, 22, 0)).kind).toBe("overnight");
+    expect(getMarketSessionState(et(2026, 12, 11, 1, 0)).kind).toBe("overnight");
+    // The DST Sunday (Mar 14 2027) still opens at 9 PM local.
+    expect(getMarketSessionState(et(2027, 3, 14, 21, 0)).kind).toBe("overnight");
   });
 });

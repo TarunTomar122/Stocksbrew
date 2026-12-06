@@ -140,7 +140,8 @@ def run(job: str, *, dry_run: bool, only_uid: str | None, to: str | None, limit:
             stats["error"] += 1
             print(f"[mail] {job} {uid[:6]} failed: {exc!r}")
     # The news goes to the no-account signups too, after the accounts (never on a one-account run).
-    if job == "announce" and not only_uid and not stats["aborted"]:
+    # (not on a --limit canary either: that is for a few accounts, not every signup)
+    if job == "announce" and not only_uid and not limit and not stats["aborted"]:
         try:
             _announce_subscribers(src, store, now=now, dry_run=dry_run and not to, to=None, stats=stats)
         except Exception as exc:
@@ -207,8 +208,9 @@ def _announce(user, now, hist):
         return []
     from backend.mail.data import first_name
 
+    tracked = user.get("tracked_stocks") or []
     email = announce.build_extended_hours(first_name=first_name(user.get("display_name"), str(user.get("email") or "")),
-                                         tickers=announce.tickers_from_ids(user.get("tracked_stocks") or []), now=now)
+                                         tickers=announce.tickers_from_ids(tracked), has_stocks=bool(tracked), now=now)
     return [(email, announce.DEDUPE_KEY)]
 
 
@@ -227,7 +229,7 @@ def _announce_subscribers(src, store, *, now, dry_run: bool, to: str | None, sta
         stats["subscribers_checked"] += 1
         try:
             email = announce.build_extended_hours(tickers=sub.tickers, now=now, stop_url=subscribers.stop_url(sub.id),
-                                                  reason="You get this because you signed up for stocksbrew emails.")
+                                                  reason=subscribers.REASON)
             hist = send.History.load(src, sub.uid, now=now)
             out = send.deliver(store=store, uid=sub.uid, user={"email": sub.email}, email=email,
                                dedupe_key=announce.DEDUPE_KEY, history=hist, dry_run=dry_run, to_override=to,
