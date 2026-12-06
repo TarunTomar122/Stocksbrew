@@ -121,8 +121,7 @@ def build_extended_hours(*, first_name: str = "", tickers: list[str] | None = No
         doc.rich(f"<strong class='sbi' style='color:{t.INK}'>{kit.esc(head)}</strong> {kit.esc(body)}", f"{head} {body}")
 
     doc.note(
-        "The app now marks the overnight session while it trades. Our calls, levels and the day's % change stay on regular-hours "
-        "prices, so a thin 2 AM trade never flips a call.",
+        "Our calls, levels and the day's % change stay on regular-hours prices, so a thin 2 AM trade never flips a call.",
         title="On stocksbrew",
     )
     if stop_url:
