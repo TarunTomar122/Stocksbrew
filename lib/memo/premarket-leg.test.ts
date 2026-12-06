@@ -116,7 +116,7 @@ describe("premarketLegSlot: session and week gating", () => {
   it("reads the real session clock: 8:42 AM ET Thursday is premarket, 9:30 is the open", () => {
     expect(getMarketSessionState(new Date(AT)).kind).toBe("premarket");
     expect(getMarketSessionState(new Date("2026-11-12T14:30:00.000Z")).kind).toBe("open");
-    expect(getMarketSessionState(new Date("2026-11-12T08:59:00.000Z")).kind).toBe("overnight");
+    expect(getMarketSessionState(new Date("2026-11-12T08:59:00.000Z")).kind).toBe("closed");
   });
 });
 

@@ -41,9 +41,9 @@ describe("market session state", () => {
     expect(getMarketSessionState(et(2026, 9, 9, 19, 59)).kind).toBe("afterhours");
   });
 
-  it("reads overnight on weeknights and counts to the morning open", () => {
+  it("reads closed on weeknights before the 23/5 session and counts to the morning open", () => {
     const state = getMarketSessionState(et(2026, 9, 9, 23, 0)); // Wed 23:00
-    expect(state.kind).toBe("overnight");
+    expect(state.kind).toBe("closed");
     expect(state.msToOpen).toBe(10.5 * 60 * 60 * 1000);
   });
 
@@ -100,7 +100,7 @@ describe("market status copy", () => {
     expect(getMarketSessionState(et(2026, 9, 9, 15, 59)).kind).toBe("open");
     expect(getMarketSessionState(et(2026, 9, 9, 16, 0)).kind).toBe("afterhours");
     expect(getMarketSessionState(et(2026, 9, 9, 19, 59)).kind).toBe("afterhours");
-    expect(getMarketSessionState(et(2026, 9, 9, 20, 0)).kind).toBe("overnight");
+    expect(getMarketSessionState(et(2026, 9, 9, 20, 0)).kind).toBe("closed");
     expect(getMarketSessionState(et(2026, 9, 11, 20, 0)).kind).toBe("weekend");
   });
 
@@ -230,7 +230,45 @@ describe("the next change of session (the stock and fund header)", () => {
     expect(marketStatusInlineText(thanksgiving)).toBe("Closed for Thanksgiving · opens in 18h 27m");
     const premarket = getMarketSessionState(et(2026, 11, 12, 8, 0));
     expect(marketStatusInlineText(premarket)).toBe("Premarket · market opens in 1h 30m");
-    const overnight = getMarketSessionState(et(2026, 11, 12, 22, 0));
-    expect(marketStatusInlineText(overnight)).toBe("Market closed · opens in 11h 30m");
+    const night = getMarketSessionState(et(2026, 11, 12, 22, 0));
+    expect(marketStatusInlineText(night)).toBe("Market closed · opens in 11h 30m");
+  });
+
+  it("trades overnight from Sunday Dec 6 2026, 9 PM to 4 AM ET, into the next trading day", () => {
+    // Sunday afternoon: still the weekend, with tonight's start said.
+    const sundayAfternoon = getMarketSessionState(et(2026, 12, 6, 13, 0));
+    expect(sundayAfternoon.kind).toBe("weekend");
+    expect(sundayAfternoon.overnightTonight).toBe(true);
+    expect(getMarketStatusBannerCopy(sundayAfternoon)?.headline).toBe("Still Sunday. Overnight trading starts at 9 PM ET.");
+    expect(getMarketSessionState(et(2026, 12, 6, 20, 59)).kind).toBe("weekend");
+    // Sunday 9 PM through Monday 4 AM.
+    const sundayNight = getMarketSessionState(et(2026, 12, 6, 21, 0));
+    expect(sundayNight.kind).toBe("overnight");
+    expect(sundayNight.overnightTonight).toBe(false);
+    expect(sundayNight.next.kind).toBe("open");
+    expect(marketStatusInlineText(sundayNight)).toBe("Overnight trading · market opens in 12h 30m");
+    expect(getMarketSessionState(et(2026, 12, 7, 3, 59)).kind).toBe("overnight");
+    expect(getMarketSessionState(et(2026, 12, 7, 4, 0)).kind).toBe("premarket");
+    // Weeknights: after hours to 8 PM, an hour's pause, then overnight.
+    expect(getMarketSessionState(et(2026, 12, 9, 19, 59)).kind).toBe("afterhours");
+    expect(getMarketSessionState(et(2026, 12, 9, 20, 30)).kind).toBe("closed");
+    expect(getMarketSessionState(et(2026, 12, 9, 21, 0)).kind).toBe("overnight");
+    expect(getMarketSessionState(et(2026, 12, 10, 2, 0)).kind).toBe("overnight");
+    // Friday and Saturday nights don't trade.
+    expect(getMarketSessionState(et(2026, 12, 11, 21, 30)).kind).toBe("weekend");
+    expect(getMarketSessionState(et(2026, 12, 12, 1, 0)).kind).toBe("weekend");
+    expect(getMarketSessionState(et(2026, 12, 12, 22, 0)).kind).toBe("weekend");
+  });
+
+  it("skips the overnight session into a holiday and runs it on a holiday's evening", () => {
+    // Christmas 2026 is a Friday: no session Thursday night into it.
+    expect(getMarketSessionState(et(2026, 12, 24, 22, 0)).kind).toBe("closed");
+    expect(getMarketSessionState(et(2026, 12, 25, 2, 0)).kind).toBe("holiday");
+    // MLK Day 2027 (Mon Jan 18): no Sunday-night session, but Monday night trades into Tuesday.
+    const sunday = getMarketSessionState(et(2027, 1, 17, 22, 0));
+    expect(sunday.kind).toBe("weekend");
+    expect(getMarketSessionState(et(2027, 1, 17, 12, 0)).overnightTonight).toBe(false);
+    expect(getMarketSessionState(et(2027, 1, 18, 12, 0)).overnightTonight).toBe(true);
+    expect(getMarketSessionState(et(2027, 1, 18, 21, 30)).kind).toBe("overnight");
   });
 });

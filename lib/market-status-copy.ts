@@ -42,7 +42,8 @@ export function getMarketStatusBannerCopy(session: MarketSessionState): MarketSt
       if (session.weekday === "Sun") {
         return {
           badge: "Weekend",
-          headline: "Still Sunday. Nothing's moving except the clock.",
+          // Since Dec 6 2026 Sunday night trades: the 23/5 overnight session opens at 9 PM ET.
+          headline: session.overnightTonight ? "Still Sunday. Overnight trading starts at 9 PM ET." : "Still Sunday. Nothing's moving except the clock.",
           quip: "Still here? Respect. The market isn't.",
           cta: {
             label: "Monday prep: catch up on the news",
@@ -112,6 +113,8 @@ export function marketStatusInlineText(session: MarketSessionState): string {
       return `Premarket · market opens in ${session.countdown}`;
     case "afterhours":
       return `After hours · market opens in ${session.countdown}`;
+    case "overnight":
+      return `Overnight trading · market opens in ${session.countdown}`;
     case "holiday":
       return `Closed for ${session.holidayName ?? "the holiday"} · opens in ${session.countdown}`;
     default:
@@ -125,5 +128,6 @@ export function marketStatusInlineTip(session: MarketSessionState, nextOpenLabel
     const close = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(new Date(session.next.at));
     return `${session.earlyClose ? "Half day. " : ""}After hours from ${close} ET`;
   }
+  if (session.kind === "overnight") return `Overnight session until 4:00 AM ET, thin trading. Next open: ${nextOpenLabel}`;
   return `Next open: ${nextOpenLabel}`;
 }

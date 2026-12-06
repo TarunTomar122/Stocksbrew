@@ -6,6 +6,7 @@
                                            # earnings reminders the day before a report,
                                            # and the rebalance note when STRATEGY_REBALANCE_NOTES=1
     python -m backend.mail.jobs lifecycle  # hourly
+    python -m backend.mail.jobs announce   # one-off product news to every account and signup (backend/mail/announce.py)
     python -m backend.mail.jobs subscribers  # the daily for addresses with no account (backend/mail/subscribers.py);
                                              # the daily job runs it too, after the accounts
 
@@ -27,7 +28,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable
 
-from backend.mail import alerts, daily, lifecycle, rebalance, send, subscribers, weekly
+from backend.mail import alerts, announce, daily, lifecycle, rebalance, send, subscribers, weekly
 from backend.mail.data import ET, load_person, parse_ts, stocks_by_id, tracked_counts, with_example
 from backend.mail.source import HttpSource, Source, StoreSource
 from backend.mail.weekly import WEEK_NEWS_HOURS
@@ -77,6 +78,9 @@ def run(job: str, *, dry_run: bool, only_uid: str | None, to: str | None, limit:
         _subscribers(src, store, now=now, dry_run=dry_run and not to, to=to, limit=limit, market=market,
                      stats=stats, only_sub=only_sub)
         return stats
+    if job == "announce" and only_sub:
+        _announce_subscribers(src, store, now=now, dry_run=dry_run and not to, to=to, stats=stats, only_sub=only_sub)
+        return stats
     if job == "lifecycle":
         popular = stocks_by_id(src, [i for i, _ in tracked_counts(src, limit=8)], now=now)
         try:
@@ -115,6 +119,7 @@ def run(job: str, *, dry_run: bool, only_uid: str | None, to: str | None, limit:
                                            + _earnings_reminder_emails(src, user, now, hist, reminders.get(uid, []), calendar)
                                            + _rebalance_notes(src, user, now, hist, rebalances)),
         "lifecycle": lambda uid, user, hist: _lifecycle(src, uid, user, now, hist, popular),
+        "announce": lambda uid, user, hist: _announce(user, now, hist),
     }
     build = builders[job]
     for uid, user in users(src, only_uid):
@@ -134,6 +139,13 @@ def run(job: str, *, dry_run: bool, only_uid: str | None, to: str | None, limit:
         except Exception as exc:  # one bad account must not stop the batch
             stats["error"] += 1
             print(f"[mail] {job} {uid[:6]} failed: {exc!r}")
+    # The news goes to the no-account signups too, after the accounts (never on a one-account run).
+    if job == "announce" and not only_uid and not stats["aborted"]:
+        try:
+            _announce_subscribers(src, store, now=now, dry_run=dry_run and not to, to=None, stats=stats)
+        except Exception as exc:
+            stats["error"] += 1
+            print(f"[mail] announce subscribers failed: {exc!r}")
     # The same morning brief for addresses with no account, after the accounts (never on a one-account run).
     if job == "daily" and not only_uid and not stats["aborted"] and os.environ.get("SUBSCRIBER_MAIL", "1") != "0":
         try:
@@ -188,6 +200,48 @@ def _subscribers(src, store, *, now, dry_run: bool, to: str | None, limit: int, 
         except Exception as exc:  # one bad record must not stop the batch
             stats["error"] += 1
             print(f"[mail] subscriber {sub.id[:6]} failed: {exc!r}")
+
+
+def _announce(user, now, hist):
+    if announce.DEDUPE_KEY in hist.keys:
+        return []
+    from backend.mail.data import first_name
+
+    email = announce.build_extended_hours(first_name=first_name(user.get("display_name"), str(user.get("email") or "")),
+                                         tickers=announce.tickers_from_ids(user.get("tracked_stocks") or []), now=now)
+    return [(email, announce.DEDUPE_KEY)]
+
+
+def _announce_subscribers(src, store, *, now, dry_run: bool, to: str | None, stats: Counter, only_sub: str | None = None) -> None:
+    """The news for confirmed no-account signups, each with its own stop link. Addresses are never printed."""
+    subs = subscribers.load(src, subscribers.account_emails(src))
+    if only_sub:
+        subs = [s for s in subs if s.id.startswith(only_sub)]
+    if not subs:
+        return
+    if not subscribers.can_sign():
+        stats["skipped_no_stop_secret"] += len(subs)
+        print(f"[mail] announce: EMAIL_UNSUBSCRIBE_SECRET is not set, {len(subs)} signups not sent")
+        return
+    for sub in subs:
+        stats["subscribers_checked"] += 1
+        try:
+            email = announce.build_extended_hours(tickers=sub.tickers, now=now, stop_url=subscribers.stop_url(sub.id),
+                                                  reason="You get this because you signed up for stocksbrew emails.")
+            hist = send.History.load(src, sub.uid, now=now)
+            out = send.deliver(store=store, uid=sub.uid, user={"email": sub.email}, email=email,
+                               dedupe_key=announce.DEDUPE_KEY, history=hist, dry_run=dry_run, to_override=to,
+                               list_unsubscribe=subscribers.stop_url(sub.id, api=True))
+            stats[out.status] += 1
+            print(f"[mail] {'announce':9} {sub.id[:6]} {out.status:13} {email.kind:16} {email.subject[:90]}")
+        except send.LogFailed as exc:
+            stats["error"] += 1
+            stats["aborted"] += 1
+            print(f"[mail] announce subscribers stopped: {exc}")
+            return
+        except Exception as exc:
+            stats["error"] += 1
+            print(f"[mail] announce subscriber {sub.id[:6]} failed: {exc!r}")
 
 
 def _run_one(job, build, src, store, uid, user, *, now, dry_run, to, stats: Counter) -> None:
@@ -403,15 +457,15 @@ def _swap_available(user: dict, now: datetime) -> bool:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("job", choices=["daily", "weekly", "alerts", "lifecycle", "subscribers"])
+    ap.add_argument("job", choices=["daily", "weekly", "alerts", "lifecycle", "subscribers", "announce"])
     ap.add_argument("--send", action="store_true", help="actually send (VPS only)")
     ap.add_argument("--uid", help="only this account")
     ap.add_argument("--to", help="send this account's email to this address instead; logs nothing")
     ap.add_argument("--sub", help="subscribers job: only the signup whose id starts with this")
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
-    if args.to and not (args.uid or (args.job == "subscribers" and args.sub)):
-        sys.exit("--to needs --uid (or, for the subscribers job, --sub)")
+    if args.to and not (args.uid or (args.job in ("subscribers", "announce") and args.sub)):
+        sys.exit("--to needs --uid (or, for the subscribers and announce jobs, --sub)")
     stats = run(args.job, dry_run=not args.send, only_uid=args.uid, to=args.to, limit=args.limit,
                 now=datetime.now(timezone.utc), only_sub=args.sub)
     print(dict(stats))

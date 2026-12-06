@@ -118,7 +118,7 @@ export function premarketWhen(generatedAt: string | null, now: Date = new Date()
   const day = etDayOf(generatedAt);
   const today = day === todayKey;
   const weekday = generatedAt && day ? WEEKDAY.format(new Date(generatedAt)) : null;
-  const marketNow = session.kind === "open" ? "The market is open now." : "The market is closed now.";
+  const marketNow = session.kind === "open" ? "The market is open now." : session.kind === "overnight" ? "The overnight session is trading now." : "The market is closed now.";
   if (today && session.kind === "premarket") return { phase: "live", today, weekday, note: null };
   const phase: PremarketPhase = session.kind === "open" ? "open" : "closed";
   if (today) return { phase, today, weekday, note: `This is this morning's premarket. ${marketNow}` };

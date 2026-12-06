@@ -11,6 +11,10 @@ import { marketClockParts, marketDateIso } from "@/lib/premarket-shared";
  * one-off closures, and the 1 PM early closes (the day before Independence Day,
  * the day after Thanksgiving, Christmas Eve, each only on a trading weekday).
  * On a half day the regular session ends at 1 PM and after hours at 5 PM.
+ *
+ * Since Sunday Dec 6 2026 at 9 PM ET, Nasdaq and NYSE Arca run a 23/5 overnight session: 9 PM to 4 AM ET, Sunday
+ * night through Thursday night, into the next trading day. So "overnight" is a trading session (thin, through brokers
+ * that offer it), and the 8 to 9 PM gap after after-hours is "closed". Before that night every night is "closed".
  */
 
 export type MarketSessionKind =
@@ -18,6 +22,7 @@ export type MarketSessionKind =
   | "premarket"
   | "afterhours"
   | "overnight"
+  | "closed"
   | "weekend"
   | "holiday";
 
@@ -35,6 +40,8 @@ export type MarketSessionState = {
   countdown: string;
   /** Today is a 1 PM half day. */
   earlyClose: boolean;
+  /** Not trading yet, but the overnight session starts at 9 PM ET today (Sunday afternoon, say). */
+  overnightTonight: boolean;
   /**
    * The next change of session: "close" while the market is open (after hours starts then, 4 PM or 1 PM on a half
    * day), "afterhours_end" during after hours (8 PM, 5 PM on a half day), "open" otherwise (the next 9:30 bell).
@@ -48,6 +55,9 @@ const EARLY_CLOSE_MINUTES = 13 * 60; // 13:00 ET on a half day
 const AFTERHOURS_END_MINUTES = 20 * 60; // 20:00 ET
 const EARLY_AFTERHOURS_END_MINUTES = 17 * 60; // 17:00 ET on a half day
 const PREMARKET_START_MINUTES = 4 * 60; // 4:00 ET
+const OVERNIGHT_START_MINUTES = 21 * 60; // 21:00 ET, the 23/5 overnight session (until the 4:00 premarket)
+/** The evening of the first 23/5 overnight session (Nasdaq and NYSE Arca, Sun Dec 6 2026, 9 PM ET). */
+const OVERNIGHT_FROM = "2026-12-06";
 
 /** Announced one-off closures (backend/mail/nyse.py UNSCHEDULED_CLOSED): the national day of mourning for President Carter. */
 const UNSCHEDULED_CLOSED: Record<string, string> = { "2025-01-09": "a national day of mourning" };
@@ -353,6 +363,17 @@ export function formatCountdown(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
+/**
+ * Whether the 23/5 overnight session is trading at this ET day and minute: 9 PM to midnight when tomorrow is a trading
+ * day, midnight to 4 AM when today is one (the session belongs to the trading day it runs into), from the first
+ * session's evening on. So Sunday night trades, Friday and Saturday nights and the night before a holiday don't.
+ */
+export function isOvernightSession(day: string, minutesOfDay: number): boolean {
+  if (minutesOfDay >= OVERNIGHT_START_MINUTES) return day >= OVERNIGHT_FROM && isNyseTradingDay(shiftKey(day, 1));
+  if (minutesOfDay < PREMARKET_START_MINUTES) return shiftKey(day, -1) >= OVERNIGHT_FROM && isNyseTradingDay(day);
+  return false;
+}
+
 export function getMarketSessionState(ref = new Date()): MarketSessionState {
   const parts = marketClockParts("US", ref);
   const today = dateKey(parts);
@@ -364,7 +385,10 @@ export function getMarketSessionState(ref = new Date()): MarketSessionState {
   const afterHoursEnd = afterHoursEndMinutes(today);
 
   let kind: MarketSessionKind;
-  if (holiday) {
+  // The overnight session first: it runs on Sunday night and on a holiday's evening, into the next trading day.
+  if (isOvernightSession(today, minutesOfDay)) {
+    kind = "overnight";
+  } else if (holiday) {
     kind = "holiday";
   } else if (isWeekend) {
     kind = "weekend";
@@ -375,14 +399,14 @@ export function getMarketSessionState(ref = new Date()): MarketSessionState {
   } else if (minutesOfDay >= PREMARKET_START_MINUTES && minutesOfDay < OPEN_MINUTES) {
     kind = "premarket";
   } else {
-    kind = "overnight";
+    kind = "closed";
   }
 
-  // Friday night reads as the weekend, not a quiet overnight.
+  // Friday night reads as the weekend, not a quiet night.
   if (
     !holiday &&
     !isWeekend &&
-    kind === "overnight" &&
+    kind === "closed" &&
     parts.weekday === "Fri" &&
     minutesOfDay >= afterHoursEnd
   ) {
@@ -412,6 +436,7 @@ export function getMarketSessionState(ref = new Date()): MarketSessionState {
     msToOpen,
     countdown: formatCountdown(msToOpen),
     earlyClose: isNyseEarlyClose(today),
+    overnightTonight: kind !== "overnight" && minutesOfDay < OVERNIGHT_START_MINUTES && isOvernightSession(today, OVERNIGHT_START_MINUTES),
     next,
   };
 }
