@@ -214,6 +214,30 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-06 07:00 UTC: daily health check
+- Ops health: 288 runs, 0 green, 284 warn, 4 red, 3 alert emails (2 red, 1 recovery), all from one event: a box-wide OOM at 07:09 Dec 5.
+  Trace's LocalDB (/opt/trace-localdb, port 8502) grew to 2.7 GB of anon memory while answering big batch reads to
+  clients that had hung up (29 BrokenPipe tracebacks 07:05-07:13), and the kernel killed tarat-garden and trace-web.
+  Ours wasn't killed but slowed: load 44, 0.4 GB available, p95 up to 17.7 s at 07:15, 29 slow requests and one 502
+  (/api/mcp) at 07:11, back to green (disk warn aside) by 07:30. Not our code, so not touched. Other warns: System disk every run (5.0 to
+  5.4 GB free, flat), Response time 8 runs (p95 2.7-3.0 s, 12:45-15:00 and 02:10-02:15), Swap waits twice (17.3% at
+  17:05, 7.2% at 06:15), one slow Stock page probe.
+- Traffic: 29.1k requests, no 5xx apart from that 502, 62 slow (>5 s, 0.21%, 31 of them in the 07:0x-07:1x OOM
+  minutes), 1.5k 403, 100 x 429 (ShapBot 65, Perplexity 30). Crawlers: meta-webindexer 14.9k (incl. 647 /stock/null
+  image fetches, all its renderer, 404 in 0.1 s), ShapBot 1.1k, Perplexity 1.1k, meta-externalagent 0.9k (827 refused
+  filter views), KeenableBot 0.9k. Plain-browser scrapers on /compare?symbols, /backtest?t and /news?ticker are
+  mostly 403s already. No new endless URL shape.
+- App errors: the quietest day in a while, ~25 lines: 9 aborted renders, 4 serve-doc read timeouts, 2 news timeline
+  timeouts, a handful of time-boxed sections. LocalDB: no errors, /health 200 in 10 ms.
+- Web: 65814e40 since 18:39 Dec 3, 0 restarts, no OOM, 758/826 MB. Box now: memory pressure avg300 0.74%, swap full
+  (Firecrawl), load ~1.3, sdb 58%, up 101 days, nothing over 0.77 GB. needrestart interpscan still 0. Failed units:
+  only dnsmasq (not ours). All 45 tikrr timers ran, every tikrr job's last result success, no freshness warns.
+  Backup Dec 5 ok (765 MB) but staged on sdb again (2 h 8 min); today's 08:30 run will too.
+- Nothing fixed today, nothing needed it on our side.
+- Open for the owner: Trace's LocalDB can take the whole box down when a caller asks for a huge batch and leaves (a
+  MemoryMax on trace-localdb, or a cap on batch size, would keep it to itself). Root disk 93% (5.3 GB free):
+  Trace web releases (21 folders) and Garden (now 9) are still the quickest win. xrdp still open to the internet.
+
 ### 2026-12-05 07:00 UTC: daily health check
 - Ops health: 288 runs, 0 green, 288 warn, 0 red, 0 alert emails (first day without a red since Dec 1). Every run
   warns on System disk: 6.1 GB free at 07:00 Dec 4, 4.1 GB at 07:00 today. Other warns: Swap waits 9 runs (5.5-13.2%,
