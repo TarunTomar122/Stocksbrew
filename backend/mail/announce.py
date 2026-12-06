@@ -113,7 +113,7 @@ def build_extended_hours(*, first_name: str = "", tickers: list[str] | None = No
 
     doc.h2("What it means for you")
     points = [
-        ("News lands on a live market.", "Headlines at 11 PM or 2 AM now move the price right away, while you sleep."),
+        ("News lands on a live market.", "Headlines at 11 PM or 2 AM now move the price right away, hours before pre-market."),
         ("Night trading is thin.", "Fewer buyers and sellers means wider spreads and jumpier prices."),
         ("Your broker decides.", "You can only trade overnight if your broker offers it. Check your broker's app."),
     ]
