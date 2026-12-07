@@ -135,11 +135,14 @@ export function isCrawlerFile(pathname: string): boolean {
 }
 
 /** Pages per second (and burst) per web instance; there are two instances. Each crawler family has its own
- * allowance, and the AI crawlers also share one between them, so together they stay under ~2 renders a second. */
+ * allowance, and the AI crawlers also share one between them, so together they stay under ~2 renders a second.
+ * Dec 6: PerplexityBot took its whole burst at once twice (60 stock pages in a minute at 13:45, 20 of them in the
+ * first seconds), stock pages took 6-11 s for everyone and ops health went red. AI bursts are now 5 per instance:
+ * the opening spike halves, the steady 60 pages a minute per family stays. */
 export const CRAWL_RATE = {
   search: { perSecond: 1, burst: 20 },
-  ai: { perSecond: 0.5, burst: 10 },
-  allAi: { perSecond: 1, burst: 15 },
+  ai: { perSecond: 0.5, burst: 5 },
+  allAi: { perSecond: 1, burst: 8 },
 } as const;
 
 type Bucket = { tokens: number; at: number };

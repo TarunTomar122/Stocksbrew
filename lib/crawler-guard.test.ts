@@ -3,6 +3,7 @@ import { GET as robotsTxt } from "@/app/robots.txt/route";
 import { SITEMAP_FAMILIES } from "@/lib/seo/sitemap-families";
 import {
   BLOCKED_ROBOTS_NAMES,
+  CRAWL_RATE,
   FORGED_HINTS_RATE,
   SIGNED_IN_RATE,
   VISITOR_KEYS_MAX,
@@ -112,7 +113,7 @@ describe("takeCrawlToken", () => {
   it("allows a burst, then refills at the family's rate", () => {
     const store = new Map();
     const gpt = { family: "gptbot", kind: "ai" as const };
-    for (let i = 0; i < 10; i += 1) expect(takeCrawlToken(gpt, 0, store)).toBe(true);
+    for (let i = 0; i < CRAWL_RATE.ai.burst; i += 1) expect(takeCrawlToken(gpt, 0, store)).toBe(true);
     expect(takeCrawlToken(gpt, 0, store)).toBe(false);
     // 0.5 a second: one more page after two seconds, not before.
     expect(takeCrawlToken(gpt, 1_000, store)).toBe(false);
@@ -127,7 +128,7 @@ describe("takeCrawlToken", () => {
     for (const family of ["gptbot", "claudebot", "perplexity", "other"]) {
       for (let i = 0; i < 10; i += 1) if (takeCrawlToken({ family, kind: "ai" }, 0, store)) allowed += 1;
     }
-    expect(allowed).toBe(15);
+    expect(allowed).toBe(CRAWL_RATE.allAi.burst);
     // Search engines keep their own allowance.
     expect(takeCrawlToken({ family: "google", kind: "search" }, 0, store)).toBe(true);
   });
@@ -154,9 +155,10 @@ describe("crawlerVerdict", () => {
 
   it("rate-limits a crawler on real pages, never a person", () => {
     const store = new Map();
-    const results = Array.from({ length: 12 }, () => verdict(GPTBOT, "/stock/AMD", 0, store)?.status ?? 200);
-    expect(results.slice(0, 10).every((status) => status === 200)).toBe(true);
-    expect(results.slice(10)).toEqual([429, 429]);
+    const burst = CRAWL_RATE.ai.burst;
+    const results = Array.from({ length: burst + 2 }, () => verdict(GPTBOT, "/stock/AMD", 0, store)?.status ?? 200);
+    expect(results.slice(0, burst).every((status) => status === 200)).toBe(true);
+    expect(results.slice(burst)).toEqual([429, 429]);
     expect(verdict(CHROME, "/news?ticker=NU&topic=product", 0, store)).toBeNull();
     // robots.txt and the sitemaps stay readable even when the allowance is spent.
     expect(verdict(GPTBOT, "/robots.txt", 0, store)).toBeNull();
