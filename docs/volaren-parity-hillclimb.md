@@ -214,6 +214,41 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-07 07:00 UTC: daily health check
+- Ops health: 288 runs, 0 green, 287 warn, 1 red, 0 alert emails. System disk warns every run (4.7-6.2 GB free,
+  5.4 GB now, flat). The red: Response time p95 8.1 s at 18:20 (one run, so no email). Other warns: Response time 5
+  runs (13:50-14:00, 18:10-18:15), Stock page probe 3.3-3.9 s twice, Swap waits 8.7% once at 22:25.
+- Both slow spells were PerplexityBot taking its whole burst: 101 requests in the minute of 13:45 (60 stock pages,
+  41 share images), 47 at 18:10. Pages took 6-11 s for everyone in that minute, 52 of the day's 71 slow requests.
+  Fix (351f837c): AI crawler bursts 10 -> 5 per instance, the shared AI burst 15 -> 8; steady 0.5/s per family
+  unchanged, so the opening spike halves and nothing else moves. Share images (/api/og) stay outside the middleware.
+- One 503: /stock/CPT at 18:39:28, cut off mid-render by the deploy's restart of 3001. Fix (351f837c):
+  deploy-web.sh marks each instance sick in Varnish, waits up to 30 s for its in-flight requests, restarts, and
+  stops the deploy (other instance keeps the old build) if it never answers; a trap sets both back to auto. Deployed
+  351f837c at 07:17 with it: 0 x 5xx through both restarts, home 200 in 0.07 s, /stock/AAPL 0.05 s.
+- Traffic: 24.5k requests (29.1k yesterday), 71 slow (0.29%), 3.7k 403 (3.3k one Android-UA scraper on
+  /follow/*/copy, already refused), 815 x 429 (751 the secrets scanner, 60 ShapBot). Crawlers: KeenableBot 2.8k,
+  Perplexity 0.9k, ShapBot 0.9k, LinkupBot 0.5k, Amazonbot 0.4k. /stock/X/moves/<date> is 1.4k (18 dates, real
+  pages, median 0.14 s). No new endless URL shape.
+- App errors: ~45 lines, the usual: 10 serve-doc read timeouts, agent-watch and landing time-boxes, 1 aborted render,
+  the memo guard dropping 2 wrong-direction sentences. LocalDB: one 500 at 18:55:26, "unable to open database file"
+  on a batchGet's connect, first in 10 days; the service opens a connection per request with a soft limit of 1024
+  open files (53 in use now), so a burst running out of descriptors is the likely cause. Not changed (needs a unit
+  change plus a LocalDB restart); raise LimitNOFILE if it comes back. /health 200 in 3 ms.
+- Web: before the deploy d59d2f77 since 18:39 Dec 6, 0 restarts, no OOM, 650/636 MB. systemd reports the web unit
+  needs a daemon-reload, but the file is unchanged since Nov 14, matches the repo and the live limits match it, so
+  left alone (a daemon-reload touches every project's units). Box: memory pressure avg300 0.16%, swap full
+  (Firecrawl), load ~1.1, sdb 59%, up 102 days, nothing over 0.75 GB. needrestart interpscan still 0. Failed units:
+  only dnsmasq (not ours, since Aug 26). All 45 tikrr timers ran, every tikrr job's last result success, no
+  freshness warns. Backup Dec 6 ok (766 MB, 2 h 18 min, staged on sdb again).
+- Verified: crawler-guard tests 27 passed, eslint and tsc clean, bash -n on the script and on its expanded remote
+  part, varnishadm and varnishstat patterns tried on the box. Quality pass (subagent): no blockers; its three points
+  (fail the deploy when an instance never answers, check Varnish before switching the release, say so when the drain
+  can't be measured) are in. Left: the VCL retry swap can still send a signed-in retry to the drained instance
+  (tiny window, needs a VCL reload), and a restarted instance goes back in rotation before it is warmed.
+- Open for the owner: root disk 93% (5.4 GB free), Trace web and Garden release folders are still the quickest win,
+  and the backup keeps staging on sdb until ~8 GB is free. xrdp still open to the internet.
+
 ### 2026-12-06 07:00 UTC: daily health check
 - Ops health: 288 runs, 0 green, 284 warn, 4 red, 3 alert emails (2 red, 1 recovery), all from one event: a box-wide OOM at 07:09 Dec 5.
   Trace's LocalDB (/opt/trace-localdb, port 8502) grew to 2.7 GB of anon memory while answering big batch reads to
