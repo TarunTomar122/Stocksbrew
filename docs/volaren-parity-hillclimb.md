@@ -214,6 +214,47 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-08 07:00 UTC: daily health check
+- Ops health: 288 runs, 0 green, 283 warn, 5 red, 2 alert emails (plus the 2 back-to-green ones). System disk warns
+  every run (4.7 GB free now, 5.4 GB yesterday). Red: Response time at 15:10-15:15 (p95 9.9 s) and 20:45-20:55 (p95
+  27 s, load 11.4, 16 x 5xx). Other warns: Swap waits 11-14% three times, Stock page 5.8 s at 14:55, Web 3001 and
+  Varnish 1.8-2.4 s once at 13:35, Response time p95 2.75 s at 21:30.
+- 20:40-20:42 was the weekday preclose window plus a scraper burst in the same minute. The 15:40 ET preclose-news
+  job (680 MB, same as every day this week) starts at 20:40:00 and commit sits at 106-116% at 20:50 every weekday
+  (Dec 1-4) with swap full, page-ins 22-46 MB/s. On Dec 7 a headless Chrome 158 scraper on rotating US addresses
+  (X11 and Mac UAs, genuine client hints, 1,953 of its 2,010 page loads direct navigations with no Referer and no
+  cookies) went from 0-2 requests a minute to 467 at 20:40, 43-59 of them stock pages. Page-ins hit 75 MB/s, 1.2k
+  major faults/s, LocalDB p95 5.9 s (tm_agent_news, tm_stock_intel_pro reads 12-15 s), 103 serve-doc timeouts and
+  145 slow requests in three minutes, 16 logo misses gave up at 8 s (503). The Trace pipeline (352 MB, not ours)
+  only started at 20:41:10. The scraper peaked at 833/min at 19:40 with only 7 slow requests, so alone it fits.
+  15:01 was one Windows visitor loading 8 nav pages in the same minute during 41 MB/s of page-ins after the hourly
+  jobs.
+- Not changed: the scraper looks like people opening bookmarks (no forged Referer or hints, never over an address's
+  allowance), and it was ~1.95k of the day's 6.4k signed-out direct deep-page loads, so a shared bucket for those
+  would mostly hit people opening links from chat and email apps. If it comes back worse, the narrower lever is a
+  bucket keyed on the exact UA string for signed-out, cookieless, Sec-Fetch-Site none page loads (all non-158 X11
+  page loads together were 565 for the day). The real cure for the preclose window is RAM headroom (swap is full of
+  Firecrawl), which is the owner's call.
+- Traffic: 46.5k requests (24.5k yesterday; from 18:00 on 2.1-3.5k an hour against ~1k), 227 slow (0.49%), 18 x 5xx
+  (the 16 logos, one 502 and one 503 on /api/a). meta-webindexer is new and big: 10.5k requests, now rendering pages
+  with scripts (beacons, session, logos); the guard holds it (filter views 403, stock pages p50 0.8 s / p95 1.4 s,
+  ~395 dead-ticker 404s). Then the Chrome 158 fleet 16.9k (9.8k logos, 93% Varnish hits), KeenableBot 3.2k,
+  Perplexity 0.9k, LinkupBot 0.5k. MJ12bot and Semrush only read robots.txt. No new endless URL shape.
+- App errors: 115 serve read timeouts (103 of them at 20:40-20:41); ~390 agent-watch/landing/portfolio time-boxes at
+  the :03-:05, :33-:35 and :55 job slots, normal for a weekday (301-388 Dec 1-4), 7 of them "example reads
+  incomplete"; 4 news enrichment query timeouts, the memo guard dropping 2 wrong-direction sentences. LocalDB: no errors
+  (yesterday's "unable to open database file" did not come back), /health 200 in 3 ms.
+- Web: 351f837c since 07:17 Dec 7, 0 restarts, no OOM, 669/652 MB. Box: memory pressure avg300 0.10%, swap full
+  (Firecrawl), load ~1.1, sdb 59%, up 103 days, nothing over 0.6 GB. needrestart interpscan still 0. Failed units:
+  only dnsmasq (not ours). All 45 tikrr timers ran, every job's last result success, no freshness warns; the 22:37
+  agentdata run took 25 min because it waited 18.5 min for another group's lock. Backup Dec 7 ok (804 MB, 2 h 15 min).
+- No code changed, nothing restarted. Quality pass (subagent) re-checked the numbers on the box: fixed two wrong
+  claims (the time-boxes were not the 20:40 spell, the Trace pipeline started after it) and added the 21:30 warn.
+- Open for the owner: root disk 94% (4.7 GB free, -0.7 GB a day): the codex logs db in /home/ubuntu/.codex (425 MB),
+  Trace's pipeline.log (191 MB) and the Trace/Garden release folders are the quick wins, none of them stocksbrew's.
+  RAM: swap stays full of Firecrawl's idle pages and the preclose window runs at 106-116% commit every weekday, so
+  a burst at 20:40-20:50 UTC thrashes. xrdp still open.
+
 ### 2026-12-07 07:00 UTC: daily health check
 - Ops health: 288 runs, 0 green, 287 warn, 1 red, 0 alert emails. System disk warns every run (4.7-6.2 GB free,
   5.4 GB now, flat). The red: Response time p95 8.1 s at 18:20 (one run, so no email). Other warns: Response time 5
