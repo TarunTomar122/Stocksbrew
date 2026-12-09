@@ -21,7 +21,7 @@ import {
 import type { EventChunk, StoredEvent } from "@/lib/analytics/rollup";
 import { parseVitals, vitalsChunkOf, type ParsedVitals, type VitalsChunk, type VitalsRow } from "@/lib/analytics/speed";
 import { speedDb } from "@/lib/analytics/speed-db";
-import { browserFamily, deviceClass, screenBucket } from "@/lib/analytics/ua";
+import { browserFamily, deviceClass, osFamily, screenBucket } from "@/lib/analytics/ua";
 import { SaltKeeper, utcDay, visitorHash } from "@/lib/analytics/visitor";
 
 /**
@@ -251,6 +251,7 @@ function storedEvent(item: Pending, salt: string): StoredEvent {
     stored.uc = e.uc;
     stored.dev = deviceClass(item.ua, item.swPx);
     stored.br = browserFamily(item.ua);
+    stored.os = osFamily(item.ua);
     stored.sw = item.sw;
     stored.cc = item.cc ?? countryOf(item.ip);
   }

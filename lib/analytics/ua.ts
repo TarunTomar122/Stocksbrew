@@ -99,6 +99,20 @@ export function browserFamily(ua: string | null | undefined): BrowserFamily {
   return "Other";
 }
 
+export type OsFamily = "Windows" | "macOS" | "Linux" | "Android" | "iOS" | "ChromeOS" | "Other";
+
+/** The operating system as a coarse family (no version): enough to tell a Linux desktop from the rest. */
+export function osFamily(ua: string | null | undefined): OsFamily {
+  const value = ua ?? "";
+  if (/iPhone|iPad|iPod/.test(value)) return "iOS";
+  if (/Android/.test(value)) return "Android";
+  if (/CrOS/.test(value)) return "ChromeOS";
+  if (/Windows/.test(value)) return "Windows";
+  if (/Macintosh|Mac OS X/.test(value)) return "macOS";
+  if (/Linux|X11/.test(value)) return "Linux";
+  return "Other";
+}
+
 /** Screen width as a coarse bucket, so the exact size (a fingerprinting bit) is never stored. */
 export function screenBucket(width: unknown): string | null {
   const n = typeof width === "number" ? width : Number(width);

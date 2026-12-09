@@ -7,7 +7,9 @@ import {
   hoursUpTo,
   liveView,
   mergeRollups,
+  RAW_KEEP_DAYS,
   rollupDay,
+  ROLLUP_VERSION,
   type DayRollup,
   type LiveView,
   type RangeTotals,
@@ -229,16 +231,23 @@ export async function loadRollups(ns: string, days: readonly string[], now: numb
   const db = analyticsDb();
   const key = (day: string) => `${ns}:${day}`;
   const missing = days.filter((day) => !c.final.has(key(day)));
+  const rawKeptFrom = dayStart(utcDay(now)) - RAW_KEEP_DAYS * DAY_MS;
   const stored = missing.length > 0 ? await db.readRollups(ns, missing) : new Map<string, DayRollup>();
   const toFold: string[] = [];
   for (const day of missing) {
     const rollup = stored.get(day);
-    if (rollup?.complete) c.final.set(key(day), rollup);
+    // A final rollup from an older ROLLUP_VERSION is folded again only while all of its day's raw events are still
+    // kept (RAW_KEEP_DAYS); past that the stored one stands, since folding it now would count from nothing.
+    const current = rollup?.ver === ROLLUP_VERSION || dayStart(day) < rawKeptFrom;
+    if (rollup?.complete && current) c.final.set(key(day), rollup);
     else toFold.push(day);
   }
   const folded = await mapLimit(toFold, 4, async (day) => {
     const final = now >= dayStart(day) + DAY_MS + FINAL_AFTER_MS;
     const chunks = await db.chunksForDay(ns, day);
+    // A stored final rollup beats a fold from no raw events at all (they were pruned after all): never overwrite counts with zeros.
+    const prior = stored.get(day);
+    if (chunks.length === 0 && prior?.complete) return prior;
     return rollupDay(day, chunks.flatMap((chunk) => chunk.events), { complete: final, now });
   });
   const finished = folded.filter((rollup) => rollup.complete);
@@ -278,7 +287,8 @@ export function loadDashboard(ns: string, range: RangeId, now = Date.now()): Pro
 
 /** Who is on the site in the last five minutes, read from the store (both instances' chunks). */
 export async function loadLive(ns: string, now = Date.now()): Promise<LiveView & { at: string }> {
-  const chunks = await analyticsDb().chunksSince(ns, now - 5 * 60 * 1000);
+  // Half an hour back, so a visit is judged whole before the five-minute cut (rollup.ts liveView).
+  const chunks = await analyticsDb().chunksSince(ns, now - 30 * 60 * 1000);
   return { ...liveView(chunks.flatMap((chunk) => chunk.events), now), at: new Date(now).toISOString() };
 }
 

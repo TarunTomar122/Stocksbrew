@@ -1,5 +1,5 @@
 import { buildDashboard, rangeDays } from "@/lib/analytics/dashboard";
-import { emptyRollup, hoursUpTo, liveView, mergeRollups, rollupDay, type StoredEvent } from "@/lib/analytics/rollup";
+import { emptyRollup, hoursUpTo, liveView, mergeRollups, rollupDay, scriptedVisit, type StoredEvent } from "@/lib/analytics/rollup";
 
 const DAY = "2026-11-13";
 const at = (hhmm: string, s = 0) => Date.parse(`${DAY}T${hhmm}:${String(s).padStart(2, "0")}Z`);
@@ -154,5 +154,56 @@ describe("odd keys", () => {
     expect(range.utm_source.constructor).toBe(2);
     expect(Object.keys(range.utm_campaign)).toEqual([]);
     expect(({} as Record<string, unknown>).pv).toBeUndefined();
+  });
+});
+
+describe("scripted visits", () => {
+  const WAVE = "2026-12-09";
+  const w = (hhmm: string, s = 0) => Date.parse(`${WAVE}T${hhmm}:${String(s).padStart(2, "0")}Z`);
+  const bot = (vid: string, t: number, extra: Partial<StoredEvent> = {}) => pv(vid, `b${vid}`, t, "/backtest", { cc: "US", dev: "desktop", br: "Chrome", os: "Linux", ...extra });
+  const real = [
+    pv("r1", "s1", w("12:00"), "/", { cc: "US", dev: "desktop", br: "Chrome", os: "Windows" }),
+    pv("r2", "s2", w("12:01"), "/", { cc: "US", dev: "desktop", br: "Chrome", os: "Linux", ref: "google.com" }),
+    pv("r3", "s3", w("12:02"), "/", { cc: "US", dev: "desktop", br: "Chrome", os: "Linux" }),
+    pv("r3", "s3", w("12:03"), "/compare", { cc: "US", dev: "desktop", br: "Chrome", os: "Linux" }),
+    pv("r4", "s4", w("12:04"), "/", { cc: "US", dev: "desktop", br: "Chrome", os: "Linux", si: true }),
+  ];
+  const bots = [bot("x1", w("12:10")), bot("x2", w("12:10", 5)), bot("x3", w("12:11"))];
+
+  it("leaves one bare direct pageview from desktop Chrome on Linux out of every count", () => {
+    const day = rollupDay(WAVE, [...real, ...bots], { complete: true, now: w("23:59") });
+    expect(day.scripted).toBe(3);
+    expect(day.v).toBe(4);
+    expect(day.pv).toBe(5);
+    expect(day.s).toBe(4);
+    expect(day.pages["/backtest"]).toBeUndefined();
+    expect(day.refs["(direct)"]).toBe(3);
+  });
+
+  it("keeps Linux visits with a referrer, a second page, a sign-in or another event", () => {
+    expect(scriptedVisit([real[1]!])).toBe(false);
+    expect(scriptedVisit([real[2]!, real[3]!])).toBe(false);
+    expect(scriptedVisit([real[4]!])).toBe(false);
+    expect(scriptedVisit([bots[0]!, { ...bots[0]!, n: "search", q: "NVDA" }])).toBe(false);
+    expect(scriptedVisit([bot("m", w("12:00"), { dev: "mobile" })])).toBe(false);
+    expect(scriptedVisit([bot("f", w("12:00"), { br: "Firefox" })])).toBe(false);
+    expect(scriptedVisit([real[0]!])).toBe(false);
+  });
+
+  it("falls back to the country for pageviews stored before os, only from the first wave", () => {
+    const legacy = (t: number, cc: string) => pv("l", "sl", t, "/", { cc, dev: "desktop", br: "Chrome" });
+    expect(scriptedVisit([legacy(w("12:00"), "US")])).toBe(true);
+    expect(scriptedVisit([legacy(w("12:00"), "IN")])).toBe(false);
+    expect(scriptedVisit([legacy(Date.parse("2026-12-06T12:00:00Z"), "US")])).toBe(false);
+  });
+
+  it("is left out of the live view too, judging each visit on more than the window", () => {
+    const live = liveView([...real, ...bots], w("12:12"), 15 * 60 * 1000);
+    expect(live.visitors).toBe(4);
+    expect(live.pages.find((row) => row.path === "/backtest")).toBeUndefined();
+    // r3's second page is the only one of its visit inside a 5-minute window, yet the visit had two pages: it stays
+    const late = liveView([...real, ...bots], w("12:07", 30));
+    expect(late.visitors).toBe(2);
+    expect(late.pages.find((row) => row.path === "/compare")).toEqual({ path: "/compare", visitors: 1 });
   });
 });

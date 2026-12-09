@@ -1,6 +1,8 @@
-import { resetDashboardCacheForTests } from "@/lib/analytics/dashboard";
+import { loadRollups, resetDashboardCacheForTests } from "@/lib/analytics/dashboard";
 import { setAnalyticsDbForTests, type AnalyticsDb } from "@/lib/analytics/db";
-import type { DayRollup, EventChunk, StoredEvent } from "@/lib/analytics/rollup";
+import { emptyRollup, type DayRollup, type EventChunk, type StoredEvent } from "@/lib/analytics/rollup";
+
+const emptyRollupFor = (day: string) => emptyRollup(day, true, 0);
 import { pruneRawChunks } from "@/lib/analytics/retention";
 
 const NOW = Date.parse("2026-11-13T12:00:00Z");
@@ -64,5 +66,48 @@ describe("raw event retention", () => {
     await pruneRawChunks("tm_analytics_dev", NOW);
     expect(chunks.size).toBe(4);
     warn.mockRestore();
+  });
+});
+
+describe("folding a final rollup again after ROLLUP_VERSION changes", () => {
+  const scriptedChunk = (day: string): EventChunk =>
+    chunk([
+      { t: Date.parse(`${day}T12:00:00Z`), n: "pageview", sid: "b1", vid: "bot1", p: "/backtest", r: "/backtest", dev: "desktop", br: "Chrome", os: "Linux", cc: "US" },
+      { t: Date.parse(`${day}T12:01:00Z`), n: "pageview", sid: "h1", vid: "human", p: "/", r: "/", ref: "google.com", dev: "desktop", br: "Chrome", os: "Linux", cc: "US" },
+    ]);
+  const oldRollup = (day: string, pv: number): DayRollup => ({ ...emptyRollupFor(day), pv, v: pv, ver: undefined, complete: true });
+
+  function setup(today: string) {
+    const { db, chunks, rollups } = fake();
+    chunks.clear();
+    setAnalyticsDbForTests(db);
+    return { chunks, rollups, now: Date.parse(`${today}T12:00:00Z`) };
+  }
+
+  it("folds an older rollup again while its raw events are kept, leaving scripted visits out", async () => {
+    // Dec 8 is final from Dec 11 00:30 (FINAL_AFTER_MS) and its raw events are kept until Dec 13
+    const { chunks, rollups, now } = setup("2026-12-11");
+    chunks.set("d8", scriptedChunk("2026-12-08"));
+    rollups.set("2026-12-08", oldRollup("2026-12-08", 2));
+    const [day] = await loadRollups("tm_analytics_dev", ["2026-12-08"], now);
+    expect(day).toMatchObject({ pv: 1, v: 1, scripted: 1, complete: true, ver: 2 });
+    expect(rollups.get("2026-12-08")).toMatchObject({ pv: 1, ver: 2 });
+  });
+
+  it("keeps an older rollup once its day is past the raw window", async () => {
+    const { chunks, rollups, now } = setup("2026-12-20");
+    chunks.set("d8", scriptedChunk("2026-12-08"));
+    rollups.set("2026-12-08", oldRollup("2026-12-08", 2));
+    const [day] = await loadRollups("tm_analytics_dev", ["2026-12-08"], now);
+    expect(day).toMatchObject({ pv: 2, complete: true });
+    expect(day!.ver).toBeUndefined();
+  });
+
+  it("never replaces a stored final rollup with a fold from no raw events", async () => {
+    const { rollups, now } = setup("2026-12-09");
+    rollups.set("2026-12-07", oldRollup("2026-12-07", 40));
+    const [day] = await loadRollups("tm_analytics_dev", ["2026-12-07"], now);
+    expect(day).toMatchObject({ pv: 40, complete: true });
+    expect(rollups.get("2026-12-07")).toMatchObject({ pv: 40 });
   });
 });

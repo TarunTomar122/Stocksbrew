@@ -1,5 +1,6 @@
 import { analyticsDb } from "@/lib/analytics/db";
 import { loadRollups } from "@/lib/analytics/dashboard";
+import { RAW_KEEP_DAYS } from "@/lib/analytics/rollup";
 import { speedDb } from "@/lib/analytics/speed-db";
 import { loadSpeedDays } from "@/lib/analytics/speed-load";
 import { utcDay } from "@/lib/analytics/visitor";
@@ -10,7 +11,7 @@ import { utcDay } from "@/lib/analytics/visitor";
  * day's rollup is stored as final. The rollups (counts only) stay.
  */
 
-export const RAW_KEEP_DAYS = 5;
+export { RAW_KEEP_DAYS };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function pruneRawChunks(ns: string, now = Date.now()): Promise<{ deleted: number }> {

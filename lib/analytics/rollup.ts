@@ -1,4 +1,4 @@
-import type { BrowserFamily, DeviceClass } from "@/lib/analytics/ua";
+import type { BrowserFamily, DeviceClass, OsFamily } from "@/lib/analytics/ua";
 import type { KeyEventName } from "@/lib/analytics/normalize";
 
 /**
@@ -31,6 +31,8 @@ export type StoredEvent = {
   uc?: string | null;
   dev?: DeviceClass;
   br?: BrowserFamily;
+  /** Operating system family, pageviews only (stored since the Dec 9 2026 deploy). */
+  os?: OsFamily;
   sw?: string | null;
   cc?: string | null;
   /** Signed in when the event was sent: a yes/no flag only, never who. */
@@ -90,6 +92,10 @@ export type DayRollup = {
   events: Record<string, { n: number; v: number }>;
   /** proposal_decided split by decision. */
   proposals: Counter;
+  /** Visits left out as scripted (scriptedVisit), counted here only. */
+  scripted?: number;
+  /** ROLLUP_VERSION when folded: a stored final rollup from an older version is folded again while its raw events last. */
+  ver?: number;
   /** Set when the day was over (plus a grace period) when this was computed: it will not change again. */
   complete: boolean;
   computed_at: string;
@@ -128,9 +134,58 @@ export function emptyRollup(day: string, complete = false, now = Date.now()): Da
     search_misses: {},
     events: {},
     proposals: {},
+    scripted: 0,
+    ver: ROLLUP_VERSION,
     complete,
     computed_at: new Date(now).toISOString(),
   };
+}
+
+/** 2: scripted visits are left out (Dec 9 2026). */
+export const ROLLUP_VERSION = 2;
+
+/** Raw event chunks are kept this many days past their day (lib/analytics/retention.ts); rollups stay. */
+export const RAW_KEEP_DAYS = 5;
+
+/** When the headless Chrome waves began: from here, a pageview stored before `os` existed is judged by its country. */
+export const SCRIPTED_WAVES_FROM = Date.parse("2026-12-07T00:00:00.000Z");
+
+/**
+ * A visit that is one bare pageview from a scripted browser, left out of every count. Since Dec 7 2026 a headless
+ * Chrome on Linux (US, rotating addresses, a genuine Chrome 158 fingerprint with navigator.webdriver hidden) loads
+ * ~2,000 pages a day in waves, each in a fresh tab with no referrer: 1,800-1,950 one-page "visits" a day against
+ * ~120 real pageviews, 99% bounce. The rule: exactly one event, a pageview, direct (no referrer or UTM tags), signed
+ * out, desktop Chrome on Linux. A real Linux desktop visitor who lands directly and leaves is dropped too: a handful
+ * a day before the waves. Pageviews stored before `os` existed (Dec 7 to this change's deploy on Dec 9) have no OS,
+ * so for them the US stands in for Linux: any US desktop Chrome direct bounce of those days, whatever its OS.
+ */
+export function scriptedVisit(list: readonly StoredEvent[]): boolean {
+  if (list.length !== 1) return false;
+  const view = list[0]!;
+  if (view.n !== "pageview" || view.ref || view.us || view.um || view.uc || view.si) return false;
+  if (view.dev !== "desktop" || view.br !== "Chrome") return false;
+  if (view.os) return view.os === "Linux";
+  return view.t >= SCRIPTED_WAVES_FROM && view.cc === "US";
+}
+
+/** The events left once scripted visits are taken out, and how many visits that was. */
+export function withoutScripted(input: readonly StoredEvent[]): { events: StoredEvent[]; scripted: number } {
+  const sessions = new Map<string, StoredEvent[]>();
+  for (const e of input) {
+    if (!e.sid) continue;
+    const key = `${e.vid}:${e.sid}`;
+    let list = sessions.get(key);
+    if (!list) sessions.set(key, (list = []));
+    list.push(e);
+  }
+  const dropped = new Set<StoredEvent>();
+  let scripted = 0;
+  for (const list of sessions.values()) {
+    if (!scriptedVisit(list)) continue;
+    scripted += 1;
+    for (const e of list) dropped.add(e);
+  }
+  return { events: scripted === 0 ? [...input] : input.filter((e) => !dropped.has(e)), scripted };
 }
 
 function hourOf(t: number): number {
@@ -171,7 +226,9 @@ function visitorsBy(pairs: Iterable<[string, string]>): Counter {
 /** One day's rollup from that day's events (any order; events from other days are ignored). */
 export function rollupDay(day: string, input: readonly StoredEvent[], options: { complete?: boolean; now?: number } = {}): DayRollup {
   const out = emptyRollup(day, options.complete ?? false, options.now);
-  const events = input.filter((e) => new Date(e.t).toISOString().slice(0, 10) === day).sort((a, b) => a.t - b.t);
+  const kept = withoutScripted(input.filter((e) => new Date(e.t).toISOString().slice(0, 10) === day));
+  out.scripted = kept.scripted;
+  const events = kept.events.sort((a, b) => a.t - b.t);
   if (events.length === 0) return out;
 
   const visitors = new Set<string>();
@@ -352,8 +409,9 @@ export function mergeRollups(days: readonly DayRollup[]): RangeTotals {
     addCounter(out.searches, day.searches);
     addCounter(out.search_misses, day.search_misses);
     addCounter(out.proposals, day.proposals);
+    out.scripted = (out.scripted ?? 0) + (Number(day.scripted) || 0);
   }
-  const { day: _day, hours: _hours, complete: _complete, computed_at: _at, ...totals } = out;
+  const { day: _day, hours: _hours, complete: _complete, computed_at: _at, ver: _ver, ...totals } = out;
   return totals;
 }
 
@@ -390,7 +448,9 @@ export type LiveView = { visitors: number; pageviews: number; pages: Array<{ pat
 
 /** Who is on the site in the last `windowMs` (5 minutes by default), from raw events. */
 export function liveView(events: readonly StoredEvent[], now: number, windowMs = 5 * 60 * 1000): LiveView {
-  const recent = events.filter((e) => e.t >= now - windowMs && e.t <= now + 60_000);
+  // Visits are judged on everything given (loadLive passes the last half hour), then cut to the window: a real
+  // visitor whose only pageview in the window is their fifth stays in.
+  const recent = withoutScripted(events.filter((e) => e.t <= now + 60_000)).events.filter((e) => e.t >= now - windowMs);
   const visitors = new Set(recent.map((e) => e.vid));
   // Each visitor counts on the page they viewed last.
   const lastPage = new Map<string, StoredEvent>();
