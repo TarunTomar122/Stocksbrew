@@ -214,6 +214,50 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-09 07:00 UTC: daily health check
+- Ops health: 288 runs, 0 green, 228 warn, 60 red, 6 alert emails (3 red, 3 back to green). System disk went red
+  for the first time: 58 red runs from 00:35 to 06:55 (3.3-3.6 GB free, low 3.3 GB at 06:10), flapping until 02:40
+  and red on every run after 02:45; emails at 02:15 and 04:15 (a reminder), each followed by a green one. Other red:
+  Response time at 20:50-20:55 (p95 7.8-8.9 s, 1 email), Swap waits 30.7% once at 05:25 (Trace pipeline and
+  analytics snapshot, no slow requests). Warns: Swap waits 6-14% six times (10:40-14:25), Response time p95 2.8-4.6 s
+  eight times (14:45-15:10, 17:30, 21:00, 21:15), Stock page 3.6-4.2 s three times, Home 2.3 s, Web 3001 1.7 s.
+- Disk: root hit 96% (3.3-3.6 GB free, -0.7 to -1.1 GB a day). At 07:18-07:20 someone else (not this check) pruned
+  the Garden releases (11 -> 3) and the Trace web releases (22 -> 3): 14 GB free now. Most of the overnight drop was
+  an xrdp brute force running since ~22:20 Dec 8 at ~9k logon attempts an hour: 1.09M of the day's 1.32M journal
+  lines, syslog + xrdp.log growing ~0.65 GB a day, and journald sits at its 1.9 GB cap, so it now pushes old
+  stocksbrew logs out (oldest still Nov 25). Ours: LocalDB 5.4 GB (+~37 MB a weekday), backend/.cache 1.4 GB (pruned
+  at 30 days), web builds 1.0 + 0.75 GB (the live one has 504 MB of Next fetch-cache, reset by each deploy). Note:
+  the nightly backup refuses to run under ~3.3 GiB free on root (WAL reserve + 2 GiB, plan_run in
+  backend/ops/localdb_backup.py), so from Dec 10 there would have been no backups without the cleanup.
+- 20:46-20:47 was PerplexityBot again: 29 stock pages and 26 share images over ~61 s right after the 20:40 preclose
+  jobs (inside its allowance, then 27 x 429). Every request over 5 s from 20:40 to 20:59 was its own (26 of them,
+  3.2-19 s); the worst for a person was 2.6 s. 15:00 was the same bot (9 stock pages, 4.6-8.7 s), with two visitors
+  at 3.1 and 4.9 s on calendar pages. 21:26 was a no-Sec-Fetch, no-cookie "Android 10; K" Chrome 131 client from NL
+  loading every nav page in parallel (744 requests in two minutes, 105 x 429 from the guard, 10 serve read timeouts).
+  21:50 was ShapBot (5 slow, 95 x 429). Not changed: the guard caught each one and the slow pages were theirs.
+- One 500: /stock/APG for KeenableBot at 06:10:53. Unattended upgrades had needrestart restart tikrr-localdb at
+  06:10:52 (libzstd plus a systemd re-exec) and 06:14:21 (libexpat, libicu, libopenjp2); the page's LocalDB fetch got
+  ECONNREFUSED in that second. needrestart interpscan still 0.
+- Traffic: 38.1k requests (46.5k yesterday), 67 slow (0.18%), 1 x 5xx, 505 x 403, 253 x 429, 144 client give-ups. The
+  Chrome 158 fleet 16.7k (8.2k in the 12:00 hour, mostly logos and beacons, 2 slow), KeenableBot 3.8k,
+  meta-webindexer 1.6k (10.5k yesterday), Perplexity 1.1k, ShapBot 1.0k, LinkupBot 0.7k, ClaudeBot 0.5k.
+  /news?ticker=X&topic=Y direct loads from rotating Chrome 150-159 UAs: ~1.1k (0.1-0.9k a day since Nov 28, p50
+  0.2 s), cheap. No new endless shape.
+- App errors: the usual time-boxes (~390 agent-watch/landing/portfolio), 12 serve read timeouts (10 at 21:26),
+  6 aborted renders, 6 "example reads incomplete", the memo guard dropping 4 wrong sentences, 2 fetch failed (the
+  06:10 restart). LocalDB: no errors, /health 200 in 3 ms.
+- Web: 351f837c since 07:17 Dec 7, 0 restarts, no OOM, ~510-570 MB (669/652 yesterday). Box: memory pressure avg300
+  0.32%, swap full (Firecrawl), load ~1.5, sdb 59%, up 104 days, nothing over 0.9 GB. Failed units: only dnsmasq
+  (not ours). All 45 tikrr timers ran, every tikrr service's last result success, no freshness warns. Backup Dec 8
+  ok (773 MB, 2 h 25 min, staged on sdb); today's runs at 08:30 with room to stage on root again.
+- No code changed, nothing restarted by me. Quality pass (subagent) re-checked on the box: corrected the disk-red
+  timeline, the Response time warn count, the Perplexity and NL client numbers and the 500's cause, and found the
+  xrdp flood, the backup's free-space floor and the cleanup that happened during the check.
+- Open for the owner: xrdp is being brute-forced right now (~1.5k connections in 10 min at 07:30) and is what fills
+  the logs and the journal; closing 3389 or putting it behind Tailscale is the fix. RAM: the preclose window still
+  runs at ~100-116% commit on weekdays. Maybe later: hysteresis on the ops-health disk check (3 red/green email
+  pairs last night for a disk that never recovered), one retry on ECONNREFUSED in the LocalDB client.
+
 ### 2026-12-08 07:00 UTC: daily health check
 - Ops health: 288 runs, 0 green, 283 warn, 5 red, 2 alert emails (plus the 2 back-to-green ones). System disk warns
   every run (4.7 GB free now, 5.4 GB yesterday). Red: Response time at 15:10-15:15 (p95 9.9 s) and 20:45-20:55 (p95
