@@ -57,6 +57,11 @@ PUNCT_RE = re.compile(r"[^a-z0-9\s]")
 SPACE_RE = re.compile(r"\s+")
 OPENAI_DEFAULT_MODEL = "gpt-5.6-luna"
 STALE_RUNNING_TTL_MINUTES = 20
+# Failed runs in a row (since the last time someone asked) before a request stops
+# being retried and waits in `needs_confirmation`, as an unresolvable query does.
+# The job runs about every 30 minutes, so this rides out a ~3 hour provider outage.
+# A new ask (app/api/stock-request) sets it back to "queued" and the count restarts.
+MAX_FAILED_ATTEMPTS = 6
 # `needs_confirmation` is a terminal human-input state. Re-running the same
 # ambiguous/junk query every 30 minutes burns provider and model capacity and
 # competes with the market-session pipeline without any new information.
@@ -64,6 +69,22 @@ RUNNABLE_REQUEST_STATUSES = {"queued", "retry", "pending"}
 INVALID_REQUEST_TOKENS = {
     "TO", "IT", "IN", "ON", "AT", "IS", "ARE",
     "HTTPS", "HTTP", "WWW", "COM", "DIV", "HREF",
+}
+# Verified current US listings for requests that use a former or home-market
+# symbol (CTRA merged into Devon in 2026; Yahoo has no quote for Clearway's
+# Class A, CWEN-A, so it goes to the Class C listing, CWEN).
+# Keep this small and explicit: the symbol master still lists some of these as
+# active, so without the alias a request resolves to a ticker with no quotes and
+# is retried every run (Dec 10: CTRA and CWEN-A, 46 failed runs a day each).
+# Lost in the Sep 2 LocalDB move; ordinary company-name resolution still goes
+# through the LLM hint plus a live quote guardrail below.
+CURRENT_US_SYMBOL_ALIASES = {
+    "CTRA": ("DVN", "Devon Energy Corporation"),
+    "CWEN-A": ("CWEN", "Clearway Energy, Inc. (Class C)"),
+    "HYNIX": ("SKHY", "SK hynix Inc."),
+    "SK HYNIX": ("SKHY", "SK hynix Inc."),
+    "SK HYNX": ("SKHY", "SK hynix Inc."),
+    "TCNNF": ("TRLV", "Trulieve Cannabis Corp."),
 }
 
 SYMBOL_HINT_PROMPT = """You map user stock requests to likely US stock tickers.
@@ -81,6 +102,26 @@ Rules:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _failed_attempts_since_request(data: dict[str, Any]) -> int:
+    """Failures counted since the request was last asked for: a new ask starts the count again."""
+    failed_at = _parse_ts(data.get("last_failed_at"))
+    asked_at = _parse_ts(data.get("last_requested_at") or data.get("requested_at"))
+    if failed_at is None or (asked_at is not None and asked_at > failed_at):
+        return 0
+    try:
+        return max(0, int(data.get("attempt_count") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def normalize_name(value: str) -> str:
@@ -280,6 +321,25 @@ def _resolve_exact_symbol_from_quotes(symbol: str, market: str) -> dict[str, Any
     }
 
 
+def _resolve_current_symbol_alias(query: str, market: str) -> dict[str, Any] | None:
+    if market != "US":
+        return None
+    alias = CURRENT_US_SYMBOL_ALIASES.get(str(query or "").strip().upper())
+    if not alias:
+        return None
+    symbol, name = alias
+    resolved = _resolve_exact_symbol_from_quotes(symbol, market)
+    if not resolved:
+        return None
+    return {
+        **resolved,
+        "name": name,
+        "aliases": [symbol, str(query).strip().upper(), name],
+        "resolved_from": str(query).strip().upper(),
+        "resolution_source": "current_symbol_alias",
+    }
+
+
 def _llm_symbol_hints(query: str, market: str) -> tuple[list[str], list[str]]:
     if market != "US":
         return [], []
@@ -335,6 +395,9 @@ def _llm_symbol_hints(query: str, market: str) -> tuple[list[str], list[str]]:
 
 def _resolve_request(master_rows: list[dict[str, Any]], market: str, query: str) -> dict[str, Any] | None:
     query_symbol = query.strip().upper()
+    alias = _resolve_current_symbol_alias(query_symbol, market)
+    if alias:
+        return alias
     resolved = _resolve_from_master(master_rows, market, query)
     if resolved and str(resolved.get("symbol") or "").upper() == query_symbol and resolved.get("active", True) is not False:
         return resolved
@@ -385,6 +448,39 @@ def _resolve_request_with_llm_fallback(
         }
         if int(rescored["_score"]) >= 70:
             return rescored
+
+        # A current quote for an LLM-suggested symbol plus a matching company
+        # name is enough evidence when the symbol master is behind (for
+        # example, ``VERTIV`` -> ``VRT``). The score guardrail above rejects
+        # these because quote-only rows carry only the ticker as their name.
+        query_name = normalize_name(query)
+        matching_name = next(
+            (name for name in name_hints if query_name and query_name in normalize_name(name)),
+            None,
+        )
+        candidate_symbol = str(candidate.get("symbol") or "").strip().upper()
+        query_symbol = str(query or "").strip().upper()
+        symbol_alias_match = bool(
+            candidate_symbol
+            and query_symbol
+            and len(query_symbol) <= 5
+            and len(candidate_symbol) >= 3
+            and query_symbol.startswith(candidate_symbol)
+            and len(query_symbol) - len(candidate_symbol) <= 1
+        )
+        if matching_name or symbol_alias_match:
+            aliases = [
+                *[str(alias) for alias in candidate.get("aliases") or []],
+                query_symbol,
+                *(name_hints[:1] if matching_name else []),
+            ]
+            return {
+                **candidate,
+                "name": str(matching_name or (name_hints[0] if symbol_alias_match and name_hints else candidate.get("name") or candidate_symbol)),
+                "aliases": list(dict.fromkeys(alias for alias in aliases if alias)),
+                "_score": max(70, int(candidate.get("_score") or 0)),
+                "resolution_source": "llm_symbol_hint",
+            }
 
     # Name-first salvage path: if query is a company name, allow a slightly
     # lower score only when the top candidate is clearly ahead and exchange-safe.
@@ -935,17 +1031,24 @@ def _process_one_request(
         print(f"  [ok] {query} -> {instrument.get('instrument_id')}")
         return "ok"
     except Exception as exc:
+        # Dec 10: CTRA and CWEN-A had failed every run for months (46 a day each) because nothing stopped them.
+        attempt_count = _failed_attempts_since_request(data) + 1
+        terminal = attempt_count >= MAX_FAILED_ATTEMPTS
+        state = "needs_confirmation" if terminal else "retry"
+        now = _now()
         ref.set(
             {
-                "status": "retry",
+                "status": state,
                 "fulfilled": False,
                 "resolve_error": str(exc),
-                "updated_at": _now(),
+                "attempt_count": attempt_count,
+                "last_failed_at": now,
+                "updated_at": now,
             },
             merge=True,
         )
-        print(f"  [fail] {query}: {exc}")
-        return "fail"
+        print(f"  [fail] {query}: {exc} ({state}, attempt={attempt_count})")
+        return "needs_confirmation" if terminal else "fail"
 
 
 def main() -> None:

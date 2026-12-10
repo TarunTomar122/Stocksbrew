@@ -214,6 +214,60 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-10 07:00 UTC: daily health check
+- Ops health: 280 runs in the journal (it only reaches back to 07:45 Dec 9, see xrdp below), 271 ok, 8 warn, 1 red,
+  no alert lines. The disk check is green again since yesterday's cleanup. Red: Home page 7.5 s once at 22:00 (the
+  :00 job slot: fund-requests, stock-requests, market-discovery-close, mail-alerts, on-demand-news all starting at
+  22:00:04). Warns: Stock page 3.2-6.1 s at 14:20, 14:30 (3 and 13 minutes after the 14:17 deploy of 6f9c3e91),
+  20:05, 20:50 and 23:20; Response time p95 2.8-3.8 s at 20:45, 20:50, 21:30; Web 3001 1.6 s at 13:35. The 20:40
+  preclose window only warned.
+- xrdp: one address (45.88.138.5) is still hitting 3389 ~9k times an hour, the same rate since ~22:20 Dec 8; at ~14
+  lines per try xrdp writes ~126k journal lines an hour (93% of the journal), so the 1.9 GB journal now holds only
+  ~23 h (a 56 MB file rotates out every ~34 min) and everything before Dec 9 is gone, bar a stale Nov 25 fragment in
+  an old user-1000 file. /var/log/xrdp.log 419 MB and syslog 631 MB, still growing. Tomorrow's check will have under
+  a day of logs to read. Not changed: xrdp is not ours.
+- 06:09:32 Dec 10: unattended upgrades (libc6, dbus, systemd re-exec, kernel meta) had needrestart restart Caddy,
+  Varnish, LocalDB and both web instances within a second. It also killed the running agentdata-frequent job (TERM at
+  06:09:32, started again at once, ok at 06:13:51). Caddy logged nothing from 06:09:26 to 06:09:44, then cold
+  renders of 2.6 and 5.3 s (both meta-webindexer); no 5xx and no web errors. needrestart interpscan still 0. A reboot
+  is pending (running kernel 7.0.0-30, 7.0.0-48 installed, plus libc6); not done.
+- Traffic: 58.2k requests (38.1k yesterday), 58 slow (0.10%), 0 x 5xx, 2,981 x 403, 983 x 429, 133 client give-ups.
+  12:00-14:00 was 21.9k, mostly the Chrome 158 fleet (logos, beacons, 913 /backtest?t= loads, p95 0.2 s). Chrome 158
+  19.4k, meta-webindexer 11.1k, KeenableBot 3.9k, meta-externalagent 2.6k (97% refused), Perplexity 0.9k, ClaudeBot
+  0.9k, ShapBot 0.9k, LinkupBot 0.6k, plus a 1.6k .git/.env scanner (truncated Windows UA, mostly 429/404).
+  /compare?symbols=A,B: 2.5k, 90% refused by the guard. /news?ticker=X&topic=Y: 4.8k direct loads (1.1k yesterday),
+  59% from SG, rotating Chrome 150-159 UAs with hints, no cookies, p50 0.19 s / p95 1.7 s, 8 over 5 s (5.1-7.3 s,
+  mostly at the :00/:30 job slots): still cheap, left alone. /calendar?day=..&view=list: 408 (211 of them 2027 days),
+  all 200, p95 0.3 s. 316 /stock/null 404s, all meta-webindexer: its renderer asks for an image "null"
+  (Sec-Fetch-Dest: image) after the page loads; the server HTML has no such src (checked the head and a headless
+  Chrome load) and no real browser asked for it, so it is Meta's quirk, ~0.1 s each.
+- App errors: ~350 time-boxes (agent-watch/landing/portfolio, at the job slots), 4 serve read timeouts, 4 "example
+  reads incomplete", 4 memo-guard drops, 3 since-visit read misses (13:56), 1 aborted render. LocalDB: no errors,
+  /health 200 in 2 ms. Jobs: stock-requests failed CTRA and CWEN-A on every run (46 each, yfinance "int * NoneType"):
+  the Sep 2 LocalDB move (a5373bc1) dropped the current-symbol aliases (CTRA -> DVN after the Devon merger, CWEN-A ->
+  CWEN) and the LLM name-hint salvage, and the symbol master still lists CTRA as active, so both resolved to tickers
+  with no quotes and went back to "retry" forever; two tests in test_stock_requests_terminal.py had failed since.
+  Restored both (alias checked before the master); live check on the box: CTRA -> DVN, CWEN-A -> CWEN (Class C:
+  Yahoo has no CWEN-A quote). The same move dropped the failure cap, so a dead ticker looped for good: now 6 failed
+  runs in a row since the last ask park a request in needs_confirmation; a new ask restarts the count. With
+  Firecrawl gone (since ~13:45 Dec 9) the URL extractor's Firecrawl batch fails 49 times on connection refused and
+  falls back to trafilatura, which works.
+- Web: 6f9c3e91 (deployed 14:17 Dec 9), up since the 06:09 restart, 0 restarts counted, no OOM, 386/324 MB. Box:
+  memory pressure ~0.1%, 4.8 GB available, swap 274-425 MB used (Firecrawl is not running any more: no process, no
+  container), load ~0.9, root 60% (29 GB free), sdb 59%, up 105 days, nothing over 0.75 GB (LocalDB 0.7 GB). Failed
+  units: only dnsmasq (not ours). All 45 tikrr timers ran, every tikrr service's last result success, no freshness
+  warns. Backup Dec 9 ok (779 MB, 7 min 46 s now that it stages on root again).
+- Fixed: the stock-requests aliases and failure cap above (backend only, no web deploy needed; /opt/tikrr pulled to
+  main). Tests: backend suite 1,681 pass, 1 env-only fail (schedule dry-run needs node_modules, not in a worktree).
+  Quality pass (subagents): re-checked every number on the box (fixed the xrdp rate, the journal span, the pull claim
+  and a few counts) and reviewed the fix (one comment corrected). Nothing restarted by me.
+- Open for the owner: block 45.88.138.5 or close 3389 / put xrdp behind Tailscale, today. Until then the journal keeps
+  under a day of history. If xrdp has to stay open, the stopgap is a bigger journal cap (SystemMaxUse in
+  backend/vps/journald-stocksbrew.conf, 29 GB free) or LogLevelMax=warning on xrdp.service. Maybe later: point the URL
+  extractor straight at trafilatura (or bring Firecrawl back); drop US_CTRA and US_CWEN-A from
+  tm_config/price_core_overrides (full at 500; months of failed runs promoted them); have the symbol master skip rows
+  tm_instruments marks inactive, so the next merger needs no alias; reboot for the new kernel.
+
 ### 2026-12-09 07:00 UTC: daily health check
 - Ops health: 288 runs, 0 green, 228 warn, 60 red, 6 alert emails (3 red, 3 back to green). System disk went red
   for the first time: 58 red runs from 00:35 to 06:55 (3.3-3.6 GB free, low 3.3 GB at 06:10), flapping until 02:40

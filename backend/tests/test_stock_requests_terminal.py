@@ -169,3 +169,63 @@ def test_current_symbol_alias_resolves_to_live_listing(monkeypatch) -> None:
         assert resolved["symbol"] == symbol
         assert resolved["name"] == name
         assert resolved["resolution_source"] == "current_symbol_alias"
+
+
+class _Ref:
+    def __init__(self) -> None:
+        self.writes: list[dict] = []
+
+    def set(self, payload: dict, merge: bool = False) -> None:
+        self.writes.append(payload)
+
+
+def _fail_once(monkeypatch, data: dict) -> tuple[str, dict]:
+    import threading
+
+    monkeypatch.setattr(process_stock_requests, "_try_fund_path", lambda *_args: None)
+
+    def boom(*_args):
+        raise ValueError("No quote fetched for US_GONE")
+
+    monkeypatch.setattr(process_stock_requests, "_resolve_request_with_llm_fallback", boom)
+    ref = _Ref()
+    outcome = process_stock_requests._process_one_request(
+        store=None,
+        ref=ref,
+        data={"query": "GONE", "market": "US", **data},
+        default_market="US",
+        master_by_market={"US": []},
+        master_lock=threading.Lock(),
+        promote_lock=threading.Lock(),
+        markets_to_materialize=set(),
+        markets_lock=threading.Lock(),
+        dry_run=False,
+        to_email="",
+    )
+    return outcome, ref.writes[-1]
+
+
+def test_failed_request_is_retried_then_parked(monkeypatch) -> None:
+    outcome, write = _fail_once(monkeypatch, {"requested_at": "2026-12-01T00:00:00.000Z"})
+    assert (outcome, write["status"], write["attempt_count"]) == ("fail", "retry", 1)
+
+    last = process_stock_requests.MAX_FAILED_ATTEMPTS - 1
+    outcome, write = _fail_once(
+        monkeypatch,
+        {"requested_at": "2026-12-01T00:00:00.000Z", "attempt_count": last, "last_failed_at": "2026-12-09T00:00:00+00:00"},
+    )
+    assert outcome == "needs_confirmation"
+    assert write["status"] == "needs_confirmation"
+    assert "needs_confirmation" not in RUNNABLE_REQUEST_STATUSES
+
+
+def test_a_new_ask_restarts_the_failure_count(monkeypatch) -> None:
+    outcome, write = _fail_once(
+        monkeypatch,
+        {
+            "attempt_count": process_stock_requests.MAX_FAILED_ATTEMPTS,
+            "last_failed_at": "2026-12-09T00:00:00+00:00",
+            "last_requested_at": "2026-12-10T08:00:00.000Z",
+        },
+    )
+    assert (outcome, write["status"], write["attempt_count"]) == ("fail", "retry", 1)
