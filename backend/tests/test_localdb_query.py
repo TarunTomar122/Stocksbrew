@@ -81,6 +81,29 @@ class LocalDBQueryTest(unittest.TestCase):
         self.assertEqual([doc.id for doc in rows], ["new"])
         self.assertEqual(rows[0].to_dict()["title"], "new")
 
+    def test_newest_first_read_is_served_by_index_not_a_sort(self) -> None:
+        # The wire reads the 2,500 latest headlines every two minutes; a temp
+        # B-tree here means every document in the collection is parsed and sorted.
+        self._seed_articles()
+        for direction, to_last in (("DESCENDING", False), ("ASCENDING", False), ("ASCENDING", True)):
+            compiled = compile_query(QuerySpec(
+                collection_path="tm_news_runs/US__core/articles",
+                orders=[("published_at", direction)],
+                limit_count=2,
+                selected=["title", "published_at"],
+                limit_to_last=to_last,
+            ))
+            connection = sqlite3.connect(self.db_path)
+            try:
+                plan = " ; ".join(row[3] for row in connection.execute("EXPLAIN QUERY PLAN " + compiled.sql, compiled.params))
+            finally:
+                connection.close()
+            self.assertIn("documents_parent_published_order", plan)
+            self.assertNotIn("TEMP B-TREE", plan)
+
+        newest = self.client.collection("tm_news_runs/US__core/articles").order_by("published_at", "DESCENDING").limit(3)
+        self.assertEqual([doc.id for doc in newest.stream()], ["new", "mid", "old"])
+
     def test_array_contains_aliases_and_any(self) -> None:
         self._seed_articles()
         hyphen = list(

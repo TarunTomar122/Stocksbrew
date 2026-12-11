@@ -19,6 +19,7 @@ from .query import (
     decode_query_row,
     decode_selected,
     document_path_meta,
+    order_index_columns,
     selection_columns,
     sql_selectable,
 )
@@ -197,6 +198,10 @@ class LocalDocumentStore:
             "parent_collection, json_extract(data_json, '$.market'), json_extract(data_json, '$.event_date'))",
             "CREATE INDEX IF NOT EXISTS documents_parent_published ON documents("
             "parent_collection, json_extract(data_json, '$.published_at'))",
+            # Newest-first reads (the wire's 2,500 latest headlines) sort by these exact
+            # expressions; without it each read parsed and sorted all ~60k news docs (~1 s).
+            "CREATE INDEX IF NOT EXISTS documents_parent_published_order ON documents("
+            f"parent_collection, {order_index_columns('published_at')})",
             "CREATE INDEX IF NOT EXISTS documents_parent_uid ON documents("
             "parent_collection, json_extract(data_json, '$.uid'))",
             "CREATE INDEX IF NOT EXISTS documents_parent_user_id ON documents("

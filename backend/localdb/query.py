@@ -366,6 +366,18 @@ def _array_contains_sql(field_path: str, values: list[Any]) -> tuple[str, list[A
     return clause, [field_path, *encoded]
 
 
+def order_index_columns(field_path: str) -> str:
+    """The two index columns that let SQLite serve ``ORDER BY field`` from an index.
+
+    They are the exact expressions ``_order_sql`` sorts by (present first, then the
+    unwrapped value), so an index on ``(parent_collection, <these>)`` lets
+    ``WHERE parent_collection = ? ORDER BY field DESC LIMIT n`` walk n index entries
+    instead of parsing and sorting every document in the collection.
+    """
+
+    return f"{_present_sql(field_path)}, {_unwrap_sql(field_path)}"
+
+
 def _order_sql(orders: list[tuple[str, str]]) -> str:
     if not orders:
         return ""

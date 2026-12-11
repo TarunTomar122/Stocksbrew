@@ -214,6 +214,48 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-11 07:00 UTC: daily health check
+- Ops health: 279 runs from 07:00 Dec 10 to 07:00 Dec 11, 274 ok, 4 warn, 1 red, no alert lines. Red: Stock page gave
+  no answer in 15 s at 17:35 (midday-movers-price 17:30-17:34, then midday-anomalies to 17:35:42; LocalDB p95 went to
+  1.9-2.3 s, tm_agent_news reads to 5 s, 6 serve-doc read timeouts). Warns: Home 2.3 s + Stock 3.3 s at 21:25 (post-close),
+  swap/memory pressure 6.8% and 5.8% at 23:40/23:45 (agentdata-frequent and data-health-close), Stock 3.2 s at 00:50.
+- Web: 29d978ff, both instances up since the 06:09 Dec 10 needrestart, 0 restarts, no OOM, ~550 MB each. Box: memory
+  pressure 0.0-0.25%, 4.4 GB available, swap ~1.0-1.15 GB, load ~1, root 63% (28 GB free), sdb 60%, up 106 days,
+  nothing over 0.75 GB (LocalDB 0.6 GB). Failed units: only dnsmasq (not ours). needrestart interpscan still 0. All
+  tikrr timers ran, no failed tikrr service in 24 h, backup Dec 10 ok (824 MB, next 08:30). Reboot still pending
+  (kernel 7.0.0-30 running).
+- Traffic: 36.7k requests (58.2k yesterday), 40 slow (0.11%), 0 x 5xx, 3,639 x 403, 967 x 429, 79 client give-ups
+  (57 of them /api/a beacons). Peak 14:00 at 6.0k: an X11 Chrome group in the US (3.0k: 1,032 beacons, 469 session,
+  /news, /backtest, cheap) plus the .git/.env scanner with a truncated Windows UA (1.7k, mostly 429/404). Top crawlers:
+  KeenableBot 3.7k, meta-externalagent 3.1k, meta-webindexer 1.3k, Perplexity 1.3k, LinkupBot 0.7k, Amazonbot 0.5k,
+  bingbot 0.4k. /news?ticker=&topic=: 2.7k answered (SG 852, US 406, BR 310), 2.4k refused, p50 0.2 s / p95 1.8 s;
+  still cheap, left alone. No new endless URL shape. Slow ones are cold stock/earnings renders and a few signed-in
+  /screener?sort=..&n=.. views (5-7 s).
+- App errors: ~380 time-boxes (agent-watch, landing, portfolio-home), clustered at the job slots (14:35, 14:53, 15:03,
+  17:34, 21:05-21:30, 05:00), 6 serve read timeouts, 15 "example reads incomplete", 2 memo-guard drops, 6 aborted
+  renders (one client at 18:45). LocalDB: no errors. Dodo webhook: 3 one-off purchases (11:38, 11:41, 19:23) arrived as
+  license_key.created + entitlement_grant.created + payment.succeeded with no user_id and no subscription, logged as
+  no_user_for_subscription / no_uid_and_no_subscription_id. Not ours: no stocksbrew checkout was started before any of
+  them (our checkouts always carry metadata.user_id) and stocksbrew sells no license keys, so another product on the
+  same Dodo account posts to this webhook.
+- Found: the wire's "latest 2,500 headlines" read (lib/wire.ts, every 2 min per instance) took 1.1-3.5 s every time,
+  plus ~0.5 s for the 150-headline read. LocalDB compiles orderBy into present-first + CASE-unwrap expressions, and no
+  index matched them, so each read parsed and sorted all 60,278 tm_agent_news docs (EXPLAIN: TEMP B-TREE). These are
+  the reads that pile up behind the job slots. Fixed: new expression index documents_parent_published_order on
+  (parent_collection, the exact order expressions for published_at), built from the same helpers as the query
+  (order_index_columns), plus a plan test (desc, asc, limit_to_last). Quality pass (subagent): no bugs; equal timestamps
+  may now come back in a different order (no caller depends on it); filtered ticker reads unchanged (p50 389 -> 390
+  ms), rare-ticker stock pages 0.7-0.9 s. The older documents_parent_published index looks unused (follow-up).
+  Measured on a throwaway copy of the news rows on the box: 891 -> 36 ms and
+  447 -> 0 ms in SQLite, same rows. Built online on prod at 07:15:54 after a read-only warm-up pass: 15.8 s of write
+  lock, no lock errors. Live after: the 2,500 read is 0.26-0.37 s end to end (the rest is JSON encoding), was 1.1-1.3
+  s. LocalDB was not restarted; /opt/tikrr pulled so the next start finds the index already there.
+- Open for the owner: xrdp is still flooding (45.88.138.5, 3.0M journal lines in 24 h, 97% of the journal; the journal
+  reaches back ~24 h; xrdp.log 699 MB, syslog 1.0 GB): block it or close 3389. If the Dodo account sells something else,
+  give that product its own webhook endpoint so its events stop landing here. Reboot for the new kernel when convenient.
+  Maybe later: the tone read (tm_agent_news_tone, published_at >= since, 6,000 rows, 0.3-2 s) and the ticker news read
+  (2 filters + order, ~0.4 s) are the next-slowest LocalDB reads.
+
 ### 2026-12-10 07:00 UTC: daily health check
 - Ops health: 280 runs in the journal (it only reaches back to 07:45 Dec 9, see xrdp below), 271 ok, 8 warn, 1 red,
   no alert lines. The disk check is green again since yesterday's cleanup. Red: Home page 7.5 s once at 22:00 (the
