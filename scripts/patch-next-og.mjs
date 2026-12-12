@@ -21,7 +21,8 @@ export function freeResvg(source) {
   return source.replace(LEAKY, FIXED);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath: run through a symlinked path, a plain resolve would not match and the script would exit 0 doing nothing.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const check = process.argv[2] === "--check";
   const file = path.join(process.argv[check ? 3 : 2] ?? ".", BUNDLE);
   const source = fs.readFileSync(file, "utf8");

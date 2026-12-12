@@ -34,12 +34,16 @@ fi
 # Next's bundled @vercel/og leaks every OG render into wasm memory: free it (scripts/patch-next-og.mjs). Run from
 # this checkout, not the ref being built, so rebuilding an older ref (a rollback) gets the fix too.
 node "$REPO/scripts/patch-next-og.mjs" "$WORK"
+# Next 13.5 buffers each page's HTML by copying the whole buffer again per chunk, quadratic in page size (the
+# screener's Show all took 5 s, 4 of them in that loop): join the chunks once instead (scripts/patch-next-stream.mjs).
+node "$REPO/scripts/patch-next-stream.mjs" "$WORK"
 trap 'rm -f "$WORK/.env.production.local"' EXIT
 cp "$WEB_ENV" "$WORK/.env.production.local"
 ( cd "$WORK" && rm -rf .next/standalone && NEXT_OUTPUT=standalone NEXT_PUBLIC_APP_VERSION="$SHA" npx next build )
 rm -f "$WORK/.env.production.local"
 OUT="$WORK/.next/standalone"
 node "$REPO/scripts/patch-next-og.mjs" --check "$OUT"
+node "$REPO/scripts/patch-next-stream.mjs" --check "$OUT"
 mkdir -p "$OUT/.next" && cp -R "$WORK/.next/static" "$OUT/.next/static"
 [ -d "$WORK/public" ] && cp -R "$WORK/public" "$OUT/public"
 # Never ship env files inside the build.
