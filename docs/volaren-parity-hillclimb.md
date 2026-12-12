@@ -214,6 +214,43 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-12 07:00 UTC: daily health check
+- Ops health: 284 runs from 07:00 Dec 11 to 07:00 Dec 12, 280 ok, 3 warn, 1 red, no alert lines. Red: memory
+  pressure 23.5% at 21:30 (5.2% warn at 21:35, then clear), at the end of the post-close stack: postclose 1.4 GB and
+  close-briefs 1.7 GB peaks overlapped 21:10-21:23 and sar shows page-cache reclaim and 9 MB/s page-ins over 21:20-21:30.
+  MemAvailable never went under 3.7 GB, so it was refaulting, not running out; no slow pages in that window. Warns:
+  p95 2.8 s at 12:30, and Web 3001 2.7 s at 07:05 Dec 12, which was me (profiling on a spare port, see below).
+- Web: 6f9c3e91 until the deploy below, both instances restarted by the 06:36 needrestart round (one 502 for
+  facebookexternalhit on `/` at 06:36, while both were down together), 0 restarts, no OOM, ~350 MB each. Box: memory
+  pressure 0.00, 4.9 GB available, swap 0.4 GB, load 0.7-1.8, root 64% (27 GB free), sdb 61%, up 107 days, nothing
+  over 0.4 GB. Failed units: only dnsmasq (not ours). needrestart interpscan still 0. All tikrr timers ran, no failed
+  tikrr service in 24 h, backup Dec 11 08:30 ok (834 MB, next 08:30).
+- Traffic: 37.8k requests (36.7k yesterday), 41 slow (0.11%), 1 x 5xx (the 06:36 one), 1,459 x 403, 153 x 429, 105
+  client give-ups. Peaks 10-11 and 17-21 UTC. Top crawlers: meta-webindexer 8.8k, KeenableBot 3.8k (half 301s),
+  meta-externalagent 1.0k, Perplexity 1.0k, ShapBot 0.7k, LinkupBot 0.7k, OAI-SearchBot 0.6k, Amazonbot 0.5k; newer
+  ones RiverBot, Reflectionbot, CrolBot, ibou-search, Epochal-Search are small (128-349) and cheap (p95 under 1.3 s).
+  /stock/X/moves/DATE: 2.1k, only real past dates, p95 0.3 s. No new endless URL shape.
+- App errors: ~390 time-boxes (agent-watch, portfolio-home, landing-agent), 4 serve read timeouts, 5 "example reads
+  incomplete", 4 aborted renders, 2 memo-guard drops. LocalDB: no errors.
+- Found: the screener's Show all (`/screener?n=971`) took 6-32 s for a real user (16:06 31.9 s, 17:03 24.9 s, 04:12
+  13.3 s). On an idle localhost it was 5.2 s for 3.9 MB. A CPU profile of a throwaway instance (port 3019) put 12.5 of
+  22 s in Next 13.5's createBufferedTransformStream, which grows one Uint8Array by copying all of it for every ~2 KB
+  chunk React writes until the next setImmediate, so a page React renders in one go costs the square of its size.
+  Fixed (37ffe14c): scripts/patch-next-stream.mjs puts Next 14.1's version (chunks in a list, joined once per flush)
+  into the four compiled app-page runtimes. deploy-web.sh runs it before the build and checks the standalone output,
+  same pattern as patch-next-og. Tests compare old and new code on the same chunks (same bytes, same flush points,
+  closing with a flush pending, subarray chunks). A patched hard-link copy of the live release first: Show all 5.0 ->
+  1.6 s, the HTML identical except a countdown clock, other pages unchanged. Quality pass (subagent): no bugs. It
+  fuzzed old vs new on all four runtimes (1,600 runs, identical). Taken from it: the new names can't collide with the
+  minifier's alias, the script (and patch-next-og) now finds itself through symlinked paths instead of exiting 0 doing
+  nothing, and --check requires app-page.runtime.prod.js. Live after: Show all 1.6-1.9 s on both instances, n=50 0.33 s,
+  stock page and home unchanged. Screenshots: scratchpad screener-all-desk.png (1280x900) and screener-all-phone.png
+  (390x844, CDP emulation), both render normally.
+- Open for the owner: same as yesterday (xrdp flood from 45.88.138.5: block it or close 3389; give any other Dodo
+  product its own webhook; reboot for the new kernel when convenient). needrestart restarts both web instances at
+  once, so each morning's round drops a request or two: fine for now, say if you want tikrr-web@ restarted one at a
+  time instead.
+
 ### 2026-12-11 07:00 UTC: daily health check
 - Ops health: 279 runs from 07:00 Dec 10 to 07:00 Dec 11, 274 ok, 4 warn, 1 red, no alert lines. Red: Stock page gave
   no answer in 15 s at 17:35 (midday-movers-price 17:30-17:34, then midday-anomalies to 17:35:42; LocalDB p95 went to
