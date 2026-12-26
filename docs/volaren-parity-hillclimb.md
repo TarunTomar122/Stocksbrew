@@ -214,6 +214,26 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-26 07:00 UTC: daily health check
+- All green, nothing to fix. Ops health: 288 runs from 07:05 Dec 25, 285 ok, 3 warn, 0 red, no alert mailed. Warns:
+  16:35-16:45 response time p95 3.2-3.4 s (p50 9 ms), a thin window (~700 requests in 30 min) where one browser
+  walked a dozen app pages at 2-5 s each.
+- Web: both instances up since the Dec 25 06:10:45 needrestart round, 0 restarts, no OOM or heap-limit lines, now
+  782 / 970 MB. Today's 06:49 unattended upgrade (libexpat1 2.7.4-1ubuntu0.6) had needrestart restart only
+  tikrr-localdb at 06:49:07; health 200 right after, and the web side logged its only errors of the day in that
+  second (2 x ECONNREFUSED on a follow-profile revalidate, 1 stock-page-set price read). Box: pressure avg60 0.07 /
+  avg300 0.06, 4.4 GB available, swap 1.9 GB, root 65%, sdb 64%, up 121 days, nothing over 0.7 GB. Failed units:
+  only dnsmasq. needrestart interpscan still 0. Backup Dec 25 08:37 ok (852 MB, 7 dailies, 4 weeklies). Every
+  tikrr timer on schedule (Christmas and weekend).
+- Traffic: 37.9k requests (avg 1.6k/h, peak 2.4k at 06h), 0 5xx, 2 over 5 s (/portfolio/memo), 79 client aborts.
+  Meta's webindexer is the biggest UA at 13k (a rendering crawler: /api/a, /api/auth/session, OG images, ~1k stock
+  pages) and the guard already 403s its filter views (/compare, /backtest, /news?ticker, /screener). Then
+  KeenableBot 4.0k, RiverBot 1.5k, ShapBot 1.1k (146 x 429), PerplexityBot 0.9k, LinkupBot 0.9k. No new crawler
+  and no new endless URL shape.
+- App errors: the usual time-boxes (agent-watch ~80, landing-agent 8, portfolio-home 6), 16 memo sentences dropped
+  by the facts check, plus the three LocalDB-restart lines above.
+- No code changed, so no tests, screenshots or quality-pass subagent this time.
+
 ### 2026-12-25 07:00 UTC: daily health check
 - All green, nothing to fix. Ops health: 288 runs from 07:05 Dec 24, 284 ok, 4 warn, 0 red, no alert mailed. Warns:
   08:05-08:15 response time p95 2.8-3.2 s (p50 50 ms), 15:15 one stock page in 4.0 s.
