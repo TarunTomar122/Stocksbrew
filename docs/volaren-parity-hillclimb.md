@@ -214,6 +214,26 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-27 07:00 UTC: daily health check
+- All green, nothing to fix. Ops health: 288 runs from 07:05 Dec 26, 283 ok, 5 warn, 0 red, no alert mailed. Warns:
+  21:05-21:15 and 01:10-01:15 response time p95 2.7-2.9 s (p50 70-100 ms). Both trace to one-minute bursts of
+  signed-out page loads with a Mac Chrome UA (Sec-Fetch-Site none, no Referer, no cookie): ~130 at 21:00-21:01 and
+  ~60 at 01:02, stock/moves/compare pages at 3-4 s each. That fits inside the shared 1/s burst-60 bucket per
+  instance, so no 429s; the guard is doing what it was set to do and the cost is a minute of slow pages.
+- Web: both instances up since the Dec 25 06:10:45 needrestart round, 0 restarts, no OOM or heap-limit lines, now
+  634 / 659 MB. Today's 06:38 unattended upgrade found nothing to install. Box: pressure avg60 0.06 / avg300 0.01,
+  4.4 GB available, swap 2.0 GB, root 62%, sdb 64%, up 122 days, nothing over 0.6 GB. Failed units: only dnsmasq.
+  needrestart interpscan still 0. Backup Dec 26 08:37 ok (895 MB). Every tikrr timer on schedule (weekend).
+- Traffic: 28.5k requests (avg 1.2k/h, peak 3.1k at 11h), 0 5xx, 3 over 5 s (/stock/DHI 8 s, /portfolio/memo x2),
+  47 client aborts. KeenableBot 4.0k (half are 301s to canonical tickers), meta-webindexer 3.3k, LinkupBot 0.9k,
+  PerplexityBot 0.9k, RiverBot 0.6k, ShapBot 0.5k (85 x 429), YandexBot 0.4k (123 x 429). One new name,
+  tphotobot (crawler.estidraft.com), 25 blog/docs pages once at 01h. Worth watching: signed-out browser UAs walk
+  /news?ticker=X&topic=Y (1,342 loads, 1,276 distinct, 563 tickers x 7 topics, both key orders); it has run at
+  1-2k a day since Dec 24, p50 170 ms, so I left it. If it grows, a bucket for signed-out filter-view loads is the
+  lever; Caddy's log drops the visitor IP, so per-address counts have to come from the app.
+- App errors: 2 agent-watch time-boxes and 7 memo sentences dropped by the facts check. LocalDB: no errors.
+- No code changed, so no tests, screenshots or quality-pass subagent this time.
+
 ### 2026-12-26 07:00 UTC: daily health check
 - All green, nothing to fix. Ops health: 288 runs from 07:05 Dec 25, 285 ok, 3 warn, 0 red, no alert mailed. Warns:
   16:35-16:45 response time p95 3.2-3.4 s (p50 9 ms), a thin window (~700 requests in 30 min) where one browser
