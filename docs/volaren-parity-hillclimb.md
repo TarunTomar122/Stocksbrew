@@ -214,6 +214,38 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-28 07:00 UTC: daily health check
+- Box green; one guard change for the /news?ticker&topic fleet flagged yesterday, which tripled. Ops health: 288
+  runs from 07:05 Dec 27, 287 ok, 0 warn, 1 red, no alert mailed. The red was 08:55 Dec 27, swap waits 76.9% for a
+  minute pinned on trace-localdb (Trace, not ours: sixth time since Dec 18), right after our 08:30 backup.
+- Web: both instances up since the Dec 25 06:10:45 needrestart round, 0 restarts, no OOM or heap-limit lines, now
+  1082 / 863 MB (router workers 0.70 / 0.65 GB RSS; was 634 / 659 MB yesterday, 782 / 970 the day before, so
+  watch but no trend yet). Today's 06:14 unattended upgrade found nothing. Box: pressure avg60 0.29 / avg300 0.06,
+  4.2 GB available, swap 2.2 GB, root 62%, sdb 64%, up 123 days, nothing over 0.7 GB. Failed units: only dnsmasq.
+  needrestart interpscan still 0. Backup Dec 27 08:38 ok (896 MB, quick_check ok, 7 dailies, 4 weeklies). Every
+  tikrr timer on schedule (weekend; market jobs next run today).
+- Traffic: 32.7k requests (avg 1.4k/h, peak 2.5k at 11h), 1 5xx (a meta-webindexer POST /api/a beacon, 502 in
+  0.6 ms, nothing in the app log), 1 over 5 s (/portfolio/memo 5.9 s), 48 client aborts. Browser UAs 16.8k,
+  meta-webindexer 6.3k, KeenableBot 3.7k, PerplexityBot 1.3k, LinkupBot 0.9k, OAI-SearchBot 0.4k, Amazonbot 0.3k,
+  ShapBot 0.3k (35 x 429). No new crawler.
+- The fleet: /news?ticker=X&topic=Y page loads went 650 (Dec 21), 1.1-1.6k a day through Dec 26, 3,344 on Dec 27,
+  4,375 in the last 24 h (831 tickers x 6 topics, peak 451 an hour, max 71 a minute). Never a cookie, 85%
+  Sec-Fetch-Site none with no Referer, a different browser UA nearly every request, so no address or UA bucket
+  fills; p50 115 ms, so cheap today, but every one is an uncached render and it was still doubling. Every other
+  signed-out filter view loaded the same way came to ~900 a day. Fix: a shared per-instance bucket
+  (DIRECT_FILTER_VIEW_RATE, 0.02/s, burst 20) for signed-out filter views of /news, /calendar and /screener loaded
+  by an address the instance has not seen, with Sec-Fetch-Site none or absent and no Referer; link previews are
+  exempt. Its first draft covered every filter view; the quality pass caught that email links (/email/confirm,
+  /email/unsubscribe, the brief's /?try=) arrive from mail apps exactly that way and previewers too, so I scoped it
+  to the three walked lists and to newcomers. Cost: someone new pasting a list filter link while the fleet keeps the
+  bucket empty gets "busy, try again"; from a page of ours or Google they never meet it. AGENTS.md has the rule.
+  Forgetting idle addresses no longer drops shared buckets (this one refills over ~17 min, longer than the idle cut).
+- Verified: crawler-guard.test.ts 36/36 (2 new), typecheck and eslint clean, full suite 5167 pass and the same 14
+  fail only on missing Firebase creds in the worktree. Quality-pass subagent: two rounds; took its scope findings
+  (email links, previews, newcomers) and comment fixes; left its nit that forgetIdleVisitors' idle cut still counts
+  the shared rates (harmless, and changing it would shift who counts as new). No visual change, so no screenshots.
+- App errors: 1 agent-watch replay and 1 lines time-box, 12 memo sentences dropped by the facts check. LocalDB: none.
+
 ### 2026-12-27 07:00 UTC: daily health check
 - All green, nothing to fix. Ops health: 288 runs from 07:05 Dec 26, 283 ok, 5 warn, 0 red, no alert mailed. Warns:
   21:05-21:15 and 01:10-01:15 response time p95 2.7-2.9 s (p50 70-100 ms). Both trace to one-minute bursts of

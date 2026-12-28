@@ -14,9 +14,10 @@
  *   as is one from a forged browser (a User-Agent its own client hints contradict, or Lightpanda; isForgedBrowser).
  *   Page loads whose hints carry a GREASE brand Chromium would not send for that version share one bucket per instance
  *   (FORGED_HINTS_RATE), however many addresses they come from. So do those that say Chrome but send none of
- *   Chrome's own headers (NO_BROWSER_HEADERS_RATE), and those the browser says another page of ours started
- *   (SAME_ORIGIN_RATE). Past all that, every signed-out page load on an instance shares one last bucket
- *   (ANON_PAGE_RATE), for the next fleet whose tell none of these knows.
+ *   Chrome's own headers (NO_BROWSER_HEADERS_RATE), those the browser says another page of ours started
+ *   (SAME_ORIGIN_RATE), and list filters typed in by an address the instance has not seen (DIRECT_FILTER_VIEW_RATE).
+ *   Past all that, every signed-out page load on an instance shares one last bucket (ANON_PAGE_RATE), for the next
+ *   fleet whose tell none of these knows.
  * Link previews (Slack, X, WhatsApp...) and fetches a person asked for (ChatGPT-User, Perplexity-User) are not
  * crawlers here: they are someone reading a page.
  */
@@ -225,8 +226,25 @@ const SAME_ORIGIN_KEY = "same-origin";
  * minute of uncached pages (Dec 18 22:25, another fleet) with only slow-probe warnings and fell over at 600-800. */
 export const ANON_PAGE_RATE = { perSecond: 1, burst: 60 } as const;
 const ANON_PAGE_KEY = "signed-out-pages";
+/** The same for signed-out page loads of a filter view of the lists a scraper walks (/news, /calendar, /screener:
+ * every ticker times every topic, day or sector), from an address this instance has not seen, that no page started
+ * and none referred (Sec-Fetch-Site none or no such header, and no Referer). Since Dec 21 a proxy fleet with a new
+ * address and a new browser User-Agent nearly every request walks /news?ticker=X&topic=Y this way: 650 page loads on
+ * Dec 21, 3,344 on Dec 27, up to 450 an hour, never a cookie, each an uncached render. People reach these views from
+ * a page of ours or a search result, which is not in here; a typed or pasted one from someone new is, and while the
+ * fleet keeps this empty (most of the day at Dec 27's pace) that person is told the site is busy. Email links
+ * (/email/..., /?try=) are on other pages, and link previews are exempt. */
+export const DIRECT_FILTER_VIEW_RATE = { perSecond: 0.02, burst: 20 } as const;
+const DIRECT_FILTER_VIEW_KEY = "direct-filter-views";
+const WALKED_LISTS: ReadonlySet<string> = new Set(["/news", "/calendar", "/screener"]);
 /** The buckets every address shares: never dropped to make room, or a flood of new addresses would refill them. */
-const SHARED_KEYS: ReadonlySet<string> = new Set([FORGED_HINTS_KEY, NO_BROWSER_HEADERS_KEY, SAME_ORIGIN_KEY, ANON_PAGE_KEY]);
+const SHARED_KEYS: ReadonlySet<string> = new Set([
+  FORGED_HINTS_KEY,
+  NO_BROWSER_HEADERS_KEY,
+  SAME_ORIGIN_KEY,
+  ANON_PAGE_KEY,
+  DIRECT_FILTER_VIEW_KEY,
+]);
 /** Addresses remembered per instance; past this, idle (refilled) ones are dropped first, then the oldest. */
 export const VISITOR_KEYS_MAX = 5000;
 const visitorBuckets = new Map<string, Bucket>();
@@ -265,7 +283,7 @@ function forgetIdleVisitors(store: Map<string, Bucket>, now: number): void {
       SAME_ORIGIN_RATE.burst / SAME_ORIGIN_RATE.perSecond,
       ANON_PAGE_RATE.burst / ANON_PAGE_RATE.perSecond,
     ) * 1000;
-  for (const [key, bucket] of store) if (now - bucket.at >= fullAfterMs) store.delete(key);
+  for (const [key, bucket] of store) if (!SHARED_KEYS.has(key) && now - bucket.at >= fullAfterMs) store.delete(key);
   // Still full of busy addresses: drop the least recently seen (takeVisitorToken moves each address to the end).
   for (const key of store.keys()) {
     if (store.size < VISITOR_KEYS_MAX * 0.9) break;
@@ -349,6 +367,12 @@ export function isRouterFetch(headers: Headers): boolean {
   return dest !== null && dest !== "document";
 }
 
+/** A navigation no page started (Sec-Fetch-Site "none", or no such header) that carries no Referer. */
+function isDirectLoad(visitor: VisitorInput): boolean {
+  const site = visitor.secFetchSite?.trim().toLowerCase() ?? "";
+  return (site === "" || site === "none") && !visitor.referer?.trim();
+}
+
 /** What to do with this request: null lets it through. */
 export function crawlerVerdict(
   input: { userAgent: string | null; pathname: string; searchParams: URLSearchParams; visitor?: VisitorInput },
@@ -383,6 +407,16 @@ export function crawlerVerdict(
       newcomer &&
       visitor.secFetchSite?.trim().toLowerCase() === "same-origin" &&
       !takeVisitorToken(SAME_ORIGIN_KEY, now, visitorStore, SAME_ORIGIN_RATE)
+    ) {
+      return BUSY;
+    }
+    if (
+      newcomer &&
+      WALKED_LISTS.has(input.pathname) &&
+      !PERSON_FETCHERS.test(input.userAgent ?? "") &&
+      isDirectLoad(visitor) &&
+      isFilterView(input.pathname, input.searchParams) &&
+      !takeVisitorToken(DIRECT_FILTER_VIEW_KEY, now, visitorStore, DIRECT_FILTER_VIEW_RATE)
     ) {
       return BUSY;
     }

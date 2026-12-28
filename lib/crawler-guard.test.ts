@@ -4,6 +4,7 @@ import { SITEMAP_FAMILIES } from "@/lib/seo/sitemap-families";
 import {
   BLOCKED_ROBOTS_NAMES,
   CRAWL_RATE,
+  DIRECT_FILTER_VIEW_RATE,
   crawlRate,
   FORGED_HINTS_RATE,
   ANON_PAGE_RATE,
@@ -230,7 +231,9 @@ describe("visitor page rate (scrapers that pass for a browser)", () => {
 
   it("lets a burst through, then 429s a scraper at 100 pages a minute, and refills", () => {
     const store = new Map();
-    const statuses = Array.from({ length: 100 }, (_, i) => visit(`/screener?n=${i}&sector=technology`, { key: "198.51.100.1" }, i * 600, store)?.status ?? 200);
+    // From a search result, so only this address's own allowance counts (no DIRECT_FILTER_VIEW_RATE).
+    const fromSearch = { key: "198.51.100.1", referer: "https://www.google.com/", secFetchSite: "cross-site" };
+    const statuses = Array.from({ length: 100 }, (_, i) => visit(`/screener?n=${i}&sector=technology`, fromSearch, i * 600, store)?.status ?? 200);
     const served = statuses.filter((status) => status === 200).length;
     // 30 at once, plus 0.25 a second over the minute: 44 of 100.
     expect(served).toBe(VISITOR_RATE.burst + Math.floor((99 * 0.6) * VISITOR_RATE.perSecond));
@@ -401,6 +404,53 @@ describe("visitor page rate (scrapers that pass for a browser)", () => {
     const refill = Math.ceil(1000 / SAME_ORIGIN_RATE.perSecond);
     expect(visit("/stock/IBM", { key: "198.51.100.65", ...fleet }, refill, store)).toBeNull();
     expect(visit("/stock/IBM", { key: "198.51.100.66", ...fleet }, refill, store)?.reason).toMatch(/busy/);
+  });
+
+  it("gives list filters typed in by an address the instance has not seen one shared bucket, whatever the address", () => {
+    // Dec 21-28: a proxy fleet walks /news?ticker=X&topic=Y as typed addresses (Sec-Fetch-Site none, no Referer).
+    const store = new Map<string, { tokens: number; at: number }>();
+    for (let i = 0; i < DIRECT_FILTER_VIEW_RATE.burst; i++) {
+      expect(visit(`/news?ticker=T${i}&topic=product`, { key: `203.0.113.${i}` }, 0, store)).toBeNull();
+    }
+    const busy = visit("/news?ticker=NU&topic=mna", { key: "198.51.100.90" }, 0, store);
+    expect(busy?.status).toBe(429);
+    expect(busy?.reason).toMatch(/busy/);
+    // A browser with no Sec-Fetch headers at all counts as typed too; so does a blank Referer.
+    const firefox115 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:115.0) Gecko/20100101 Firefox/115.0";
+    expect(visit("/calendar?day=2030-07-18&view=list", { key: "198.51.100.91", secFetchSite: null, referer: " " }, 0, store, firefox115)?.status).toBe(429);
+    expect(visit("/screener?sector=energy&sort=pe", { key: "198.51.100.101", secFetchSite: " NONE " }, 0, store)?.status).toBe(429);
+    // A list without filters, a listed view, other pages with a query (email links, the brief's ?try=), a click from
+    // our own page or a search result, a link preview, a session, a router fetch or a load from this box: not in it.
+    expect(visit("/news", { key: "198.51.100.92" }, 0, store)).toBeNull();
+    expect(visit("/calendar?type=ipo", { key: "198.51.100.93" }, 0, store)).toBeNull();
+    expect(visit("/news?utm_source=x", { key: "198.51.100.94" }, 0, store)).toBeNull();
+    expect(visit("/email/confirm?s=abc&t=def", { key: "198.51.100.102" }, 0, store)).toBeNull();
+    expect(visit("/?try=AAPL,NVDA&utm_source=brief", { key: "198.51.100.103" }, 0, store)).toBeNull();
+    expect(visit("/backtest?t=NU", { key: "198.51.100.104" }, 0, store)).toBeNull();
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.95", referer: "https://www.google.com/", secFetchSite: "cross-site" }, 0, store)).toBeNull();
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.96", referer: "https://www.stocksbrew.online/news?ticker=NU", secFetchSite: "same-origin" }, 0, store)).toBeNull();
+    const slackbot = "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)";
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.105", secFetchSite: null }, 0, store, slackbot)).toBeNull();
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.97", signedIn: true }, 0, store)).toBeNull();
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.98", routerRequest: true }, 0, store)).toBeNull();
+    expect(visit("/news?ticker=NU&topic=mna", { key: null }, 0, store)).toBeNull();
+    // An address this instance has already seen (one instance only: the other keeps its own memory) is not in it.
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.92" }, 0, store)).toBeNull();
+    const refill = Math.ceil(1000 / DIRECT_FILTER_VIEW_RATE.perSecond);
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.99" }, refill, store)).toBeNull();
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.100" }, refill, store)?.status).toBe(429);
+  });
+
+  it("keeps a slow shared bucket through an address flood, however long it sat idle", () => {
+    const store = new Map<string, { tokens: number; at: number }>();
+    for (let i = 0; i < DIRECT_FILTER_VIEW_RATE.burst; i++) visit(`/news?ticker=T${i}&topic=product`, { key: `203.0.113.${i}` }, 0, store);
+    // Ten minutes on: idle long enough for any address bucket to have refilled, not this one (it takes ~17).
+    const later = 600_000;
+    for (let i = 0; i < VISITOR_KEYS_MAX; i++) visit("/stock/IBM", { key: `10.${i >> 8}.${i & 255}.1`, signedIn: true }, later, store);
+    expect(store.get("direct-filter-views")?.tokens).toBe(0);
+    const left = Math.floor((later / 1000) * DIRECT_FILTER_VIEW_RATE.perSecond);
+    const served = Array.from({ length: left + 5 }, (_, i) => visit(`/news?ticker=U${i}&topic=mna`, { key: `198.18.0.${i}` }, later, store)).filter((v) => v === null).length;
+    expect(served).toBe(left);
   });
 
   it("counts only addresses it has not seen, so one reader cannot empty it for everyone", () => {
