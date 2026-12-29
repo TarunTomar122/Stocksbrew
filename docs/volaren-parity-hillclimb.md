@@ -214,6 +214,36 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-29 07:00 UTC: daily health check
+- Green, nothing to fix; one 30-second burst worth knowing about. Ops health: 289 runs from 07:05 Dec 28, 282 ok,
+  6 warn, 1 red, no alert mailed. The red was 09:25 Dec 28, swap waits 64.1% for a minute pinned on trace-localdb
+  (Trace, not ours: seventh time since Dec 18), and a 14.4% warn at 23:00 on the same. Other warns: 08:30 p95 3.7 s
+  (our backup starting), 22:20 one slow probe of web 3000 (2.8 s), 03:20-03:30 p95 16-17 s (the burst below).
+- Web: both instances up since yesterday's 07:15 deploy, 0 restarts, no OOM or heap-limit lines, now 840 / 938 MB
+  (router workers 0.71 / 0.55 GB). Today's 06:28 unattended upgrade found nothing. Box: pressure avg60 0.13 /
+  avg300 0.02, 4.1 GB available, swap 2.1 GB, root 63%, sdb 65%, up 124 days, nothing over 0.71 GB. Failed units:
+  only dnsmasq. needrestart interpscan still 0. Backup Dec 28 08:38 ok (897 MB, quick_check ok, 7 dailies). Every
+  tikrr timer on schedule, Monday's market jobs all ran, no failed tikrr unit.
+- Traffic: 51.0k requests (avg 2.1k/h, peak 3.6k at 13h), 3 5xx (two Varnish 503s on meta-webindexer's
+  /api/stock-view POST in under 0.1 s and one 502 on an /api/a beacon, nothing in the app log), 310 over 5 s (296 in
+  the burst, 14 elsewhere), 197 client aborts. meta-webindexer 21.6k (6.3k the day before): it runs the page's JS,
+  so 4.6k are /api/a beacons and 4.4k /api/auth/session calls, ~4.4k page loads, 1,014 filter views refused, p50
+  6 ms; analytics and stock demand already drop it by UA. Browser UAs 18.4k, KeenableBot 4.0k, PerplexityBot 1.8k,
+  LinkupBot 0.9k, YandexBot 0.5k (184 x 429), Googlebot and OAI-SearchBot 0.4k each. No new crawler.
+- The burst, 03:20:03: a proxy fleet (BR, US, ID, VN, AR addresses, 55 browser UAs, no cookie, a /screener Referer
+  marked same-origin: the Dec 18 shape) asked for ~1,100 pages in 30 s, nearly all /stock/X. 833 got 429, ~113
+  rendered, and for those 30 s every page took up to 20 s (62 serve-read timeouts, 60 aborts); fine again by
+  03:20:30, then a trickle at 0.5 s till 03:35. No OOM, no restart (Dec 18 took both down). The ones that got
+  through are the per-instance burst allowance (30 same-origin newcomers, 60 signed-out pages), so I left it. If it
+  comes back longer: smaller bursts on SAME_ORIGIN_RATE / ANON_PAGE_RATE, or count an address as new for the
+  same-origin bucket for its first two or three page loads (this fleet sends one or two per address).
+- Yesterday's /news?ticker&topic bucket: 2,568 asks (4,375 the day before), 855 x 429, 1,512 rendered (peak 141 an
+  hour, p50 165 ms). Doing its job.
+- App errors: the usual weekday time-boxes at the job slots (agent-watch ~200, portfolio-home 34, landing-agent 12,
+  half of them at 03:20), 63 serve-read timeouts (62 at 03:20), 8 memo lines dropped by the facts check, 1 aborted
+  render. LocalDB: one connection reset by a client.
+- No code changed, so no tests, screenshots or quality-pass subagent this time.
+
 ### 2026-12-28 07:00 UTC: daily health check
 - Box green; one guard change for the /news?ticker&topic fleet flagged yesterday, which tripled. Ops health: 288
   runs from 07:05 Dec 27, 287 ok, 0 warn, 1 red, no alert mailed. The red was 08:55 Dec 27, swap waits 76.9% for a
