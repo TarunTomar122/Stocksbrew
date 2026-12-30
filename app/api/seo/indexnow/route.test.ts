@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const submitted = vi.hoisted(() => ({ urls: [] as string[] }));
+const moves = vi.hoisted(() => ({ dead: [] as string[] }));
+
+vi.mock("@/lib/firebase-admin", () => ({ adminFirestore: {} }));
+vi.mock("@/lib/seo/family-data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/seo/family-data")>()),
+  withoutMissingMovePages: vi.fn(async (paths: string[]) => ({
+    paths: paths.filter((path) => !moves.dead.includes(path)),
+    dropped: paths.filter((path) => moves.dead.includes(path)),
+  })),
+}));
 
 vi.mock("@/lib/seo/indexnow", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/seo/indexnow")>();
@@ -45,6 +55,7 @@ function request(body: unknown, token = "secret") {
 beforeEach(() => {
   vi.stubEnv("REVALIDATE_TOKEN", "secret");
   submitted.urls = [];
+  moves.dead = [];
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -80,6 +91,24 @@ describe("POST /api/seo/indexnow with sitemap families", () => {
 
   it("sends nothing when no page changed since the cut-off", async () => {
     const json = await (await POST(request({ families: ["stocks"], changed_since: "2026-12-01", include_defaults: false }))).json();
+    expect(json.ok).toBe(true);
+    expect(json.indexnow.submitted).toBe(0);
+    expect(submitted.urls).toEqual([]);
+  });
+});
+
+describe("POST /api/seo/indexnow with move pages", () => {
+  it("drops the move pages the site would answer 404 for and keeps the rest", async () => {
+    moves.dead = ["/stock/FLY/moves/2026-12-29"];
+    const urls = ["/movers/2026-12-29", "/stock/IONQ/moves/2026-12-29", "/stock/FLY/moves/2026-12-29"];
+    const json = await (await POST(request({ urls, include_defaults: false }))).json();
+    expect(submitted.urls).toEqual(["/movers/2026-12-29", "/stock/IONQ/moves/2026-12-29"]);
+    expect(json.dropped).toEqual(["/stock/FLY/moves/2026-12-29"]);
+  });
+
+  it("sends nothing, and says it is fine, when every page asked for was dropped", async () => {
+    moves.dead = ["/stock/FLY/moves/2026-12-29"];
+    const json = await (await POST(request({ urls: ["/stock/FLY/moves/2026-12-29"], include_defaults: false }))).json();
     expect(json.ok).toBe(true);
     expect(json.indexnow.submitted).toBe(0);
     expect(submitted.urls).toEqual([]);

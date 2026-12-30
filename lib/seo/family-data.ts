@@ -16,6 +16,7 @@ import {
   INSIDER_WINDOW_DAYS,
   MOVE_SITEMAP_DAYS,
   buildPairs,
+  cleanTicker,
   dayMinus,
   isConfirmedMove,
   isIsoDay,
@@ -234,6 +235,50 @@ const getMovesDayCached = unstable_cache(readMovesDay, ["explained-moves-day-v1"
 export async function getMovesDay(day: string): Promise<ExplainedMove[]> {
   if (!isIsoDay(day)) return [];
   return getMovesDayCached(day).catch(() => []);
+}
+
+const MOVE_PATH_RE = /^(?:https?:\/\/(?:www\.)?stocksbrew\.online)?\/stock\/([^/?#]+)\/moves\/(\d{4}-\d{2}-\d{2})$/;
+
+/**
+ * The addresses without the "why it moved" pages that would answer 404 right now, read from the store, not the
+ * cache, because the job that announces them has only just written the day. The job's own check (is_confirmed_move
+ * in build_daily_anomalies.py) does not run the circular-reason test, so on Dec 29 it announced pages the site
+ * refused (TER "slips as semiconductor rebound remains selective", SNDK, ARM ...) and a search engine fetched them
+ * within a minute. The ticker is read the way the page reads it (cleanTicker). Every other address passes untouched,
+ * and so does a move page whose day cannot be read: announcing is best effort.
+ */
+export async function withoutMissingMovePages(paths: string[]): Promise<{ paths: string[]; dropped: string[] }> {
+  const days = new Map<string, Promise<Set<string> | null>>();
+  const tickersOn = (day: string) => {
+    let held = days.get(day);
+    if (!held) {
+      held = readMovesDay(day).then(
+        (moves) => new Set(moves.map((move) => move.ticker)),
+        () => null,
+      );
+      days.set(day, held);
+    }
+    return held;
+  };
+  const checked = await Promise.all(
+    paths.map(async (path) => {
+      const match = MOVE_PATH_RE.exec(path);
+      if (!match || !isIsoDay(match[2])) return { path, live: true };
+      let ticker: string | null;
+      try {
+        ticker = cleanTicker(decodeURIComponent(match[1]));
+      } catch {
+        ticker = null;
+      }
+      if (!ticker) return { path, live: false };
+      const tickers = await tickersOn(match[2]);
+      return { path, live: tickers === null || tickers.has(ticker) };
+    }),
+  );
+  return {
+    paths: checked.filter((item) => item.live).map((item) => item.path),
+    dropped: checked.filter((item) => !item.live).map((item) => item.path),
+  };
 }
 
 /** `priceAsOf` is when `pct` was measured; `researchedAt` is when the reason was written, often minutes later. */

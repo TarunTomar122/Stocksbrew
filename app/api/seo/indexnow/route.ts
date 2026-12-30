@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { withoutMissingMovePages } from "@/lib/seo/family-data";
 import { SEO_PRIORITY_URLS, submitIndexNow } from "@/lib/seo/indexnow";
 import { isSitemapFamily, sitemapEntries, type SitemapFamily } from "@/lib/seo/sitemap";
 import { readJsonObject } from "@/lib/request-json";
@@ -38,9 +39,11 @@ export async function POST(req: NextRequest) {
 
   const body = (await readJsonObject(req)) ?? {};
   const payload = body as { urls?: unknown; include_defaults?: unknown; families?: unknown; changed_since?: unknown };
-  const extra = Array.isArray(payload.urls)
+  const asked = Array.isArray(payload.urls)
     ? (payload.urls as unknown[]).filter((u): u is string => typeof u === "string")
     : [];
+  // A "why it moved" page the site would answer 404 for is never announced (lib/seo/family-data.ts).
+  const { paths: extra, dropped } = asked.length ? await withoutMissingMovePages(asked) : { paths: asked, dropped: [] };
   const families = Array.isArray(payload.families)
     ? (payload.families as unknown[]).filter((f): f is SitemapFamily => typeof f === "string" && isSitemapFamily(f))
     : [];
@@ -50,8 +53,9 @@ export async function POST(req: NextRequest) {
 
   const urls = payload.include_defaults === false ? [...extra, ...fromFamilies.paths] : [...SEO_PRIORITY_URLS, ...extra, ...fromFamilies.paths];
   const result =
-    urls.length === 0 && families.length
-      ? // Nothing to send: fine when nothing changed since the cut-off, a failure when a family could not be read.
+    urls.length === 0 && (families.length || dropped.length)
+      ? // Nothing to send: fine when nothing changed since the cut-off or every page asked for is not live, a failure
+        // when a family could not be read.
         fromFamilies.errors.length
         ? { ok: false, status: 503, submitted: 0, error: "families_unreadable" }
         : { ok: true, status: 204, submitted: 0 }
@@ -60,6 +64,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: result.ok,
     indexnow: result,
+    dropped: dropped.length ? dropped : undefined,
     families: families.length ? { names: families, changed_since: changedSince, urls: fromFamilies.paths.length, errors: fromFamilies.errors } : undefined,
     sitemap: "https://www.stocksbrew.online/sitemap.xml",
     gsc_hint: "Submit sitemap in Google Search Console → Sitemaps → https://www.stocksbrew.online/sitemap.xml",

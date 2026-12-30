@@ -313,7 +313,11 @@ _UNEXPLAINED_CAUSES = {"price_action", "no_verified_catalyst", "unknown", "none"
 
 
 def is_confirmed_move(row: dict[str, Any]) -> bool:
-    """Mirror of isConfirmedMove (lib/seo/families.ts): whether the web gives this move a page."""
+    """Mirror of isConfirmedMove (lib/seo/families.ts): whether the web gives this move a page.
+
+    Not the circular-reason test (lib/reason-quality.ts), which only the web runs: a page this lets through can still
+    be a 404, so /api/seo/indexnow checks every move page against the store before announcing it.
+    """
     if not isinstance(row, dict) or row.get("narrative_status") != "verified" or not _has_sourced_explanation(row):
         return False
     explanation = row["move_explanation"]
@@ -498,7 +502,8 @@ def archive_explained_day(store: TraceMoneyStore, market: str, payload: dict[str
     `{MARKET}__latest` is replaced every run; the dated copy is what the
     /stock/[T]/moves/[day] and /movers/[day] pages read once the day is over.
     Only rows with a sourced explanation are kept. Returns the tickers new to
-    the day that get a page (is_confirmed_move), so only live pages are pinged.
+    the day that pass is_confirmed_move; /api/seo/indexnow drops the ones the
+    web still refuses (its circular-reason test), so only live pages are pinged.
     """
     day = str(payload.get("date") or "")[:10]
     if len(day) != 10 or day[4] != "-" or day[7] != "-":

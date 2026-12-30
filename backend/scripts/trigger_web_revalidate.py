@@ -75,7 +75,13 @@ def trigger_web_revalidate(
         if indexnow_resp.status_code >= 300:
             print(f"indexnow failed: {indexnow_resp.status_code} {indexnow_resp.text[:300]}")
             return False
-        print(f"indexnow ok paths={','.join(indexable_paths)} response={indexnow_resp.text[:300]}")
+        try:
+            dropped = indexnow_resp.json().get("dropped") or []
+        except (ValueError, AttributeError):
+            dropped = []
+        # The route leaves out move pages the site would answer 404 for (lib/seo/family-data.ts).
+        sent = [path for path in indexable_paths if path not in set(dropped)]
+        print(f"indexnow ok paths={','.join(sent)} dropped={','.join(dropped) or '-'} response={indexnow_resp.text[:300]}")
     return True
 
 
