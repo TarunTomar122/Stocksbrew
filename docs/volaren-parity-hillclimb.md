@@ -214,6 +214,49 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-30 07:00 UTC: daily health check
+- Box green; one SEO bug fixed (`85e66f86`). Ops health: 288 runs from 07:05 Dec 29, 284 ok, 3 warn, 1 red, no alert
+  mailed. The red was 08:45 Dec 29, swap waits 56.8% for a minute pinned on trace-localdb (Trace, not ours: eighth
+  time since Dec 18). Warns: 14:55 home 2.0 s / stock 3.6 s, 23:05 and 23:50 one slow probe of web 3000 (2.3 / 2.0 s).
+- Web: both instances up since the Dec 28 07:15 deploy, 0 restarts, no OOM or heap-limit lines, 700 / 758 MB (router
+  workers 0.60 / 0.55 GB) before today's deploy. Today's 06:53 unattended upgrade installed libjxl, rsyslog and sudo;
+  only rsyslog restarted. Box: pressure avg60 0.06 / avg300 0.01, 4.4 GB available, swap 0.8 GB, root 63%, sdb 65%, up
+  125 days, nothing over 0.61 GB. Failed units: only dnsmasq. needrestart interpscan still 0. Backup Dec 29 08:38 ok
+  (901 MB, quick_check ok, 7 dailies, 4 weeklies). Every tikrr timer on schedule, no failed tikrr unit.
+- Traffic: 45.1k requests (avg 1.9k/h, peak 3.5k at 13h), 1 5xx (a 503 on an /api/a beacon POST), 28 over 5 s (25
+  stock pages, most in one burst below), 162 client aborts. meta-webindexer 17.6k, browser UAs 13.6k, KeenableBot
+  4.0k, ClaudeBot 3.1k (new to the top: a sitemap walk, 2.9k x 200, 72 x 429), PerplexityBot 1.0k, LinkupBot 0.9k,
+  ShapBot 0.7k, Googlebot 0.6k. /news?ticker&topic: 1,250 asks (2,568 the day before), 997 rendered, 137 x 429.
+  17:11:47: ChatGPT-User fetched 26 stock pages in one second for someone; 18 gave up at 5 s (11 serve-read
+  timeouts). One-off, left alone.
+- Found: 451 distinct /stock/* 404s. Most are tickers we don't cover (SAP, HSBC, NVS, OTC names), with no Referer.
+  But six were "why it moved" pages for Dec 29 (FLY, IONQ, TER, IREN, SNDK, CBRS) that our own mover job had just
+  sent to IndexNow: Yandex fetched them at 14:56, a minute after the ping, and got 404. The job's Python
+  `is_confirmed_move` mirrors isConfirmedMove except for the circular-reason test, so it announced pages the site
+  refuses. That test was also too strict: in December it hid 132 of ~500 verified moves, among them real causes
+  ("IonQ jumps after joining the S&P MidCap 400", "Firefly ... Selected for NASA-Backed Rover", "Positive
+  Myelofibrosis Data", "House GPU Rental Bill", "China Rare-Earth Curbs", "Icahn's Large Monro Sale").
+- Fix (`85e66f86`): /api/seo/indexnow reads each move page's day from the store (not the cache) and drops the ones
+  that would 404 (`withoutMissingMovePages` in lib/seo/family-data.ts, same cleanTicker as the page); the job logs
+  `dropped=`. lib/reason-quality.ts now counts index joins and exits, analyst lists (strong buy, "names ... a top"),
+  selections, joint ventures, share sales and purchases, plant/store closures, positive/mixed trial data, agencies
+  (NASA, NOAA, DOE ...), bills, curbs and qualified rules, and commodity prices (NAND, copper, uranium ..., but not
+  "uranium stocks"). 31 December moves flip to real, none that passed before stops passing; sector moves and
+  "joins the Nasdaq rally" stay circular. Since realReason feeds the briefing, home, Signals and My stocks, those
+  show the same extra reasons.
+- Verified: reason-quality 10/10 (2 new groups, 20 adversarial lines from the quality pass), family-data-moves 3/3
+  (new), indexnow route 7/7 (2 new), typecheck and eslint clean, full suite 5179 pass and the same 14 fail only on
+  missing Firebase creds in the worktree, backend test_trigger_web_revalidate + test_explained_move_archive 14/14.
+  Quality-pass subagent: took its findings (index joins of a rally, "strong sell-off", "holiday market closure",
+  "shares rule the day", "idles", "fire sale", "year-end wind-down", "top picks rally", "market breadth data",
+  commodity-sector lines, absolute URLs, cleanTicker, stale docstrings, logging dropped pages); left its note that
+  a page whose day was cached during another path's render can still 404 for up to 5 min after the ping (already
+  there before, now narrower). Deployed 07:17; live, IONQ / FLY / MU move pages 200, TER / SNDK still 404, and a
+  test announce through the route sent 3 and dropped exactly TER and SNDK. Screenshots (desktop 1280x900, mobile
+  390x844 with device emulation, no overflow): scratchpad ionq-desk/ionq-mob/movers-desk/movers-mob.png.
+- Open: our /calendar/earnings/X pages link to /stock/X for OTC tickers we don't cover (ROVMF, TETOF, KVLQF ...),
+  ~10 404s a day from real clicks; worth linking only covered tickers next time someone is in there.
+
 ### 2026-12-29 07:00 UTC: daily health check
 - Green, nothing to fix; one 30-second burst worth knowing about. Ops health: 289 runs from 07:05 Dec 28, 282 ok,
   6 warn, 1 red, no alert mailed. The red was 09:25 Dec 28, swap waits 64.1% for a minute pinned on trace-localdb
