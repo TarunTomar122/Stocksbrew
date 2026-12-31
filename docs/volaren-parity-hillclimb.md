@@ -214,6 +214,44 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2026-12-31 07:00 UTC: daily health check
+- One red, mailed (the 06:35 fleet burst below), fixed in crawler-guard. Ops health: 288 runs from 07:05 Dec 30, 277
+  ok, 8 warn, 3 red. Alerts sent: 06:45 "1 check red (Response time)" and 06:50 "all checks back to green". The reds
+  were 06:35-06:45 (probes of both instances 9.4 / 10.3 s, then p95 17-18 s on the window). Warns: 10:00-10:10 Dec 30
+  p95 4.1-4.7 s (14 slow stock pages at 09:58 from one compatible-UA fetcher), 21:50 one slow probe of web 3000
+  (2.3 s), 00:50-01:00 p95 7 s (00:49, one Mac browser loading ~60 app pages with no Referer at once).
+- Web: both instances up since yesterday's 07:17 deploy, 0 restarts, no OOM or heap-limit lines, 1.09 / 1.12 GB
+  (router workers 0.84 / 0.77 GB). Today's 06:16 unattended upgrade installed cryptsetup and libsqlite3, and
+  needrestart restarted tikrr-localdb (and Trace's localdb, promptcut, fwupd, udisks2); back in under a second,
+  healthy since. interpscan still 0. Box: pressure avg60 0.18 / avg300 0.04, 4.0 GB available, swap 0.6 GB, root
+  62%, sdb 65%, up 126 days, nothing over 0.84 GB. Failed units: only dnsmasq. Backup Dec 30 08:30 ok (864 MB,
+  7 dailies, 4 weeklies). Every tikrr timer on schedule, no failed tikrr unit, data checks green.
+- Traffic: 45.8k requests (avg 1.9k/h, peak 4.5k at 06h from the burst), 0 5xx, 524 over 5 s (439 in the burst
+  minute), 297 client aborts. Browser UAs 17.8k, meta-webindexer ~16k, KeenableBot 3.9k, PerplexityBot 1.3k, ShapBot
+  0.9k, LinkupBot 0.9k, Googlebot 0.6k, ClaudeBot 0.5k (its sitemap walk is over), OAI-SearchBot 0.4k.
+  /news?ticker&topic 1,071 asks. 434 /stock/* 404s (422 tickers), the usual uncovered ones. No new crawler.
+- The burst, 06:35:03: the Dec 18 / Dec 29 fleet again (70 countries, BR first, browser UAs, no cookie, a /screener
+  Referer marked same-origin, one or two page loads per address): ~750 stock pages in 45 s. 447 got 429 from the
+  shared buckets, but ~180 rendered or timed out within 3 s (41 fresh renders, 91 stale-if-error copies after the
+  render failed, 77 aborts), 56 serve-read timeouts, every page up to 18 s for about a minute; fine from 06:36.
+- Why that many got through: the same-origin bucket (30 a burst per instance) counted only addresses the instance had
+  not seen, and an address was "seen" as soon as it had any page load, even one that bucket had just refused. So
+  each address's second load skipped it and only met the 60-per-instance backstop. Replaying the burst against the
+  guard: 62 renders per instance before, 30 after.
+- Fix (`0d034352`): an instance knows an address only after a landing let through (a page load not marked
+  same-origin), 3 same-origin loads let through (`KNOWN_AFTER_PAGES`, for a reader whose landing went to the other
+  instance or was a cache hit), or when it comes back 20 s or more after being told the site is busy
+  (`BUSY_RETRY_MS`, so a person who reloads after Retry-After gets in during a long fleet run). A refusal teaches
+  nothing. The typed-filter bucket (/news?ticker&topic) uses the same notion, so its refused-then-seen gap is closed
+  too. AGENTS.md updated.
+- Verified: crawler-guard 39/39 (3 new: refused stays new, retry after the wait gets in once, a refusal or session
+  learns nothing), typecheck and eslint clean, full suite 5182 pass and the same 14 fail only on missing Firebase
+  creds in the worktree. No UI changed, so no screenshots. Quality-pass subagent: took its lockout finding (the
+  retry rule), the doc and test-name fixes, a tighter tab-reader test and the refusal tests; left its note that a
+  fleet switching to `Sec-Fetch-Site: same-site` (nothing on a sibling subdomain links to www) would count as a
+  landing, as it always did: worth treating like same-origin if a fleet ever does it.
+- Open: the earnings-calendar links to uncovered OTC tickers from yesterday still stand.
+
 ### 2026-12-30 07:00 UTC: daily health check
 - Box green; one SEO bug fixed (`85e66f86`). Ops health: 288 runs from 07:05 Dec 29, 284 ok, 3 warn, 1 red, no alert
   mailed. The red was 08:45 Dec 29, swap waits 56.8% for a minute pinned on trace-localdb (Trace, not ours: eighth
