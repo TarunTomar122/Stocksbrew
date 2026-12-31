@@ -10,6 +10,8 @@ import {
   ANON_PAGE_RATE,
   NO_BROWSER_HEADERS_RATE,
   SAME_ORIGIN_RATE,
+  KNOWN_AFTER_PAGES,
+  BUSY_RETRY_MS,
   SIGNED_IN_RATE,
   VISITOR_KEYS_MAX,
   VISITOR_RATE,
@@ -406,7 +408,7 @@ describe("visitor page rate (scrapers that pass for a browser)", () => {
     expect(visit("/stock/IBM", { key: "198.51.100.66", ...fleet }, refill, store)?.reason).toMatch(/busy/);
   });
 
-  it("gives list filters typed in by an address the instance has not seen one shared bucket, whatever the address", () => {
+  it("gives list filters typed in by an address the instance does not know yet one shared bucket, whatever the address", () => {
     // Dec 21-28: a proxy fleet walks /news?ticker=X&topic=Y as typed addresses (Sec-Fetch-Site none, no Referer).
     const store = new Map<string, { tokens: number; at: number }>();
     for (let i = 0; i < DIRECT_FILTER_VIEW_RATE.burst; i++) {
@@ -453,13 +455,79 @@ describe("visitor page rate (scrapers that pass for a browser)", () => {
     expect(served).toBe(left);
   });
 
-  it("counts only addresses it has not seen, so one reader cannot empty it for everyone", () => {
+  it("counts only an address's first few page loads, so one reader cannot empty it for everyone", () => {
     const store = new Map<string, { tokens: number; at: number }>();
     const tab = { referer: "https://www.stocksbrew.online/screener", secFetchSite: "same-origin" };
-    // One address opening a tab every 4 s (its own allowance) for ten minutes.
+    // One address opening a tab every 4 s (its own allowance) for ten minutes: only its first KNOWN_AFTER_PAGES count.
+    for (let i = 0; i <= KNOWN_AFTER_PAGES; i++) expect(visit(`/stock/T${i}`, { key: "198.51.100.80", ...tab }, 0, store)).toBeNull();
+    expect(store.get("same-origin")?.tokens).toBe(SAME_ORIGIN_RATE.burst - KNOWN_AFTER_PAGES);
     for (let i = 0; i < 150; i++) expect(visit(`/stock/T${i}`, { key: "198.51.100.80", ...tab }, i * 4_000, store)).toBeNull();
-    expect(store.get("same-origin")?.tokens).toBeGreaterThan(SAME_ORIGIN_RATE.burst - 4);
+    expect(store.get("same-origin")?.tokens).toBe(SAME_ORIGIN_RATE.burst - KNOWN_AFTER_PAGES);
     expect(visit("/stock/IBM", { key: "198.51.100.81", ...tab }, 600_000, store)).toBeNull();
+  });
+
+  it("keeps an address new until a page load of its own is let through, so a refused one cannot come back as known", () => {
+    // Dec 29 03:20 and Dec 31 06:35: a fleet sending one or two /screener-referred page loads per address.
+    const store = new Map<string, { tokens: number; at: number }>();
+    const fleet = { referer: "https://www.stocksbrew.online/screener", secFetchSite: "same-origin" };
+    for (let i = 0; i < SAME_ORIGIN_RATE.burst; i++) expect(visit(`/stock/T${i}`, { key: `203.0.113.${i}`, ...fleet }, 0, store)).toBeNull();
+    // Refused, and refused again on its second try: the first refusal did not make it known.
+    expect(visit("/stock/IBM", { key: "198.51.100.70", ...fleet }, 0, store)?.status).toBe(429);
+    expect(visit("/stock/MSFT", { key: "198.51.100.70", ...fleet }, 0, store)?.status).toBe(429);
+    // One let through same-origin is not known yet either: its next one still draws on the empty bucket.
+    expect(visit("/stock/MSFT", { key: "203.0.113.0", ...fleet }, 0, store)?.status).toBe(429);
+    // An address that landed by itself (typed, bookmarked, from a search result) opens tabs freely at once.
+    expect(visit("/", { key: "198.51.100.71", secFetchSite: "none" }, 0, store)).toBeNull();
+    expect(visit("/stock/IBM", { key: "198.51.100.71", ...fleet }, 0, store)).toBeNull();
+    expect(visit("/", { key: "198.51.100.72", referer: "https://www.google.com/", secFetchSite: "cross-site" }, 0, store)).toBeNull();
+    expect(visit("/stock/IBM", { key: "198.51.100.72", ...fleet }, 0, store)).toBeNull();
+    // So does one with KNOWN_AFTER_PAGES same-origin loads let through (its landing went to the other instance).
+    const store2 = new Map<string, { tokens: number; at: number }>();
+    for (let i = 0; i < KNOWN_AFTER_PAGES; i++) expect(visit(`/stock/T${i}`, { key: "198.51.100.73", ...fleet }, 0, store2)).toBeNull();
+    expect(store2.get("same-origin")?.tokens).toBe(SAME_ORIGIN_RATE.burst - KNOWN_AFTER_PAGES);
+    for (let i = 0; i < SAME_ORIGIN_RATE.burst - KNOWN_AFTER_PAGES; i++) visit(`/stock/U${i}`, { key: `203.0.115.${i}`, ...fleet }, 0, store2);
+    expect(store2.get("same-origin")?.tokens).toBe(0);
+    expect(visit("/stock/IBM", { key: "198.51.100.73", ...fleet }, 0, store2)).toBeNull();
+    // A typed list filter from an address refused before still meets its bucket.
+    const store3 = new Map<string, { tokens: number; at: number }>();
+    for (let i = 0; i < DIRECT_FILTER_VIEW_RATE.burst; i++) visit(`/news?ticker=T${i}&topic=product`, { key: `203.0.113.${i}` }, 0, store3);
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.74" }, 0, store3)?.status).toBe(429);
+    expect(visit("/news?ticker=NU&topic=ipo", { key: "198.51.100.74" }, 0, store3)?.status).toBe(429);
+    // A landing first, then a typed filter: known, not in the bucket.
+    expect(visit("/", { key: "198.51.100.75" }, 0, store3)).toBeNull();
+    expect(visit("/news?ticker=NU&topic=mna", { key: "198.51.100.75" }, 0, store3)).toBeNull();
+  });
+
+  it("lets a person told the site is busy in when they retry after a while, once", () => {
+    const store = new Map<string, { tokens: number; at: number }>();
+    const fleet = { referer: "https://www.stocksbrew.online/screener", secFetchSite: "same-origin" };
+    for (let i = 0; i < SAME_ORIGIN_RATE.burst; i++) visit(`/stock/T${i}`, { key: `203.0.113.${i}` }, 0, store);
+    for (let i = 0; i < SAME_ORIGIN_RATE.burst; i++) visit(`/stock/T${i}`, { key: `203.0.114.${i}`, ...fleet }, 0, store);
+    expect(visit("/stock/IBM", { key: "198.51.100.76", ...fleet }, 0, store)?.status).toBe(429);
+    // A quick reload, still refused (and that does not push the wait back) ...
+    expect(visit("/stock/IBM", { key: "198.51.100.76", ...fleet }, 5_000, store)?.status).toBe(429);
+    // ... the one after the wait gets in, and from then on the address is known, while the bucket stays empty.
+    const back = BUSY_RETRY_MS;
+    const drain = Math.ceil((back / 1000) * SAME_ORIGIN_RATE.perSecond) + 1;
+    for (let i = 0; i < drain; i++) visit(`/stock/T${i}`, { key: `203.0.115.${i}`, ...fleet }, back, store);
+    expect(visit("/stock/IBM", { key: "198.51.100.77", ...fleet }, back, store)?.status).toBe(429);
+    expect(visit("/stock/IBM", { key: "198.51.100.76", ...fleet }, back, store)).toBeNull();
+    expect(visit("/stock/MSFT", { key: "198.51.100.76", ...fleet }, back + 5_000, store)).toBeNull();
+  });
+
+  it("learns nothing about an address from a refusal or a session", () => {
+    const store = new Map<string, { tokens: number; at: number; pages?: number }>();
+    // Refused by the last shared bucket: a landing that did not get in is not a landing.
+    for (let i = 0; i < ANON_PAGE_RATE.burst; i++) visit(`/stock/T${i}`, { key: `203.0.113.${i}` }, 0, store);
+    expect(visit("/stock/IBM", { key: "198.51.100.78" }, 0, store)?.status).toBe(429);
+    expect(store.get("198.51.100.78")?.pages).toBeUndefined();
+    // Past its own allowance: neither.
+    const store2 = new Map<string, { tokens: number; at: number; pages?: number }>([["198.51.100.83", { tokens: 0, at: 0 }]]);
+    expect(visit("/stock/IBM", { key: "198.51.100.83" }, 0, store2)?.reason).toMatch(/too fast/i);
+    expect(store2.get("198.51.100.83")?.pages).toBeUndefined();
+    // A session never marks the bare address.
+    visit("/stock/IBM", { key: "198.51.100.84", signedIn: true }, 0, store2);
+    expect(store2.has("198.51.100.84")).toBe(false);
   });
 
   it("never drops a shared bucket to make room for new addresses", () => {

@@ -14,8 +14,9 @@
  *   as is one from a forged browser (a User-Agent its own client hints contradict, or Lightpanda; isForgedBrowser).
  *   Page loads whose hints carry a GREASE brand Chromium would not send for that version share one bucket per instance
  *   (FORGED_HINTS_RATE), however many addresses they come from. So do those that say Chrome but send none of
- *   Chrome's own headers (NO_BROWSER_HEADERS_RATE), those the browser says another page of ours started
- *   (SAME_ORIGIN_RATE), and list filters typed in by an address the instance has not seen (DIRECT_FILTER_VIEW_RATE).
+ *   Chrome's own headers (NO_BROWSER_HEADERS_RATE), and, from an address the instance does not know yet
+ *   (KNOWN_AFTER_PAGES), those another page of ours started (SAME_ORIGIN_RATE) and list filters typed in
+ *   (DIRECT_FILTER_VIEW_RATE).
  *   Past all that, every signed-out page load on an instance shares one last bucket (ANON_PAGE_RATE), for the next
  *   fleet whose tell none of these knows.
  * Link previews (Slack, X, WhatsApp...) and fetches a person asked for (ChatGPT-User, Perplexity-User) are not
@@ -167,7 +168,10 @@ export function crawlRate(crawler: Crawler): { perSecond: number; burst: number 
   return FAMILY_RATE[crawler.family] ?? CRAWL_RATE[crawler.kind];
 }
 
-type Bucket = { tokens: number; at: number };
+/** Visitor addresses only (visitorBuckets), see KNOWN_AFTER_PAGES. pages: same-origin page loads let through on this
+ * instance, capped at KNOWN_AFTER_PAGES; any other page load let through sets it there at once. refusedAt: when a
+ * shared bucket first told this address the site is busy. */
+type Bucket = { tokens: number; at: number; pages?: number; refusedAt?: number };
 /** Keys are the known families, "other" and "ai:all": a short, fixed list. */
 const buckets = new Map<string, Bucket>();
 
@@ -211,9 +215,9 @@ const FORGED_HINTS_KEY = "forged-hints";
  * instances together serve at most ~720 an hour of these. */
 export const NO_BROWSER_HEADERS_RATE = { perSecond: 0.1, burst: 20 } as const;
 const NO_BROWSER_HEADERS_KEY = "no-browser-headers";
-/** The same for page loads the browser says another page of ours started (Sec-Fetch-Site: same-origin), counting only
- * an address this instance has not seen before, so one busy address cannot hold it empty for everyone else. In the
- * app a click is a client-router fetch, not a page load, so these are a link opened in a new tab, a hard navigation
+/** The same for page loads the browser says another page of ours started (Sec-Fetch-Site: same-origin), counting
+ * only an address this instance does not know yet (KNOWN_AFTER_PAGES), so one busy address cannot hold it empty for
+ * everyone else. In the app a click is a client-router fetch, not a page load, so these are a link opened in a new tab, a hard navigation
  * after a deploy, a sign-out, the few plain links and reloads (the earnings and moves breadcrumbs, the wire's search
  * form, docs search, the screener's filter reload): 0-40 an hour across both instances. Dec 18 14:05: a proxy fleet (BR, ID, MY, PH addresses,
  * full Chrome headers, a Referer of /screener marked same-origin) asked for ~2,300 stock pages in seven minutes, one
@@ -221,18 +225,34 @@ const NO_BROWSER_HEADERS_KEY = "no-browser-headers";
  * and 14:09 and pages failed or took ~18 s until 14:25. */
 export const SAME_ORIGIN_RATE = { perSecond: 0.1, burst: 30 } as const;
 const SAME_ORIGIN_KEY = "same-origin";
+/** When an instance knows an address, so its same-origin page loads and typed list filters stop drawing on the shared
+ * buckets above and below: after a landing let through (a page load not marked same-origin: typed, a bookmark, a
+ * search result or other site, or a browser that sends no Sec-Fetch-Site), after this many same-origin ones, or when
+ * it comes back BUSY_RETRY_MS or more after being told the site is busy. Until Dec 31 any page load made an address
+ * known, even one the shared bucket had just refused, so a fleet sending two page loads per address got its second
+ * one past SAME_ORIGIN_RATE: Dec 29 03:20 (~113 rendered in 30 s) and Dec 31 06:35, when ~750 /screener-referred
+ * stock pages in a minute put ~180 renders on the two instances within 3 s, every page took up to 18 s and
+ * ops-health mailed a red. Counting a few same-origin loads lets a reader whose landing never reached this instance
+ * (Varnish alternates them, and a cached page never reaches either) open tabs from the screener without holding the
+ * bucket empty. A fleet whose first load per address is a landing still gets known at once: not this check's job. */
+export const KNOWN_AFTER_PAGES = 3;
+/** A person told the site is busy reloads after Retry-After (30 s) and gets in, at most once per address before it
+ * is known, so a fleet holding the bucket empty does not lock them out for as long as it runs. The fleets so far
+ * sent their one or two page loads per address within seconds. */
+export const BUSY_RETRY_MS = 20_000;
 /** Every signed-out page load on one instance, whatever it looks like: the backstop for a fleet with a tell none of
  * the buckets above knows. Normal is ~6 page loads a minute across both instances (p99 45); the box held ~150 a
  * minute of uncached pages (Dec 18 22:25, another fleet) with only slow-probe warnings and fell over at 600-800. */
 export const ANON_PAGE_RATE = { perSecond: 1, burst: 60 } as const;
 const ANON_PAGE_KEY = "signed-out-pages";
 /** The same for signed-out page loads of a filter view of the lists a scraper walks (/news, /calendar, /screener:
- * every ticker times every topic, day or sector), from an address this instance has not seen, that no page started
+ * every ticker times every topic, day or sector), from an address this instance does not know yet, that no page started
  * and none referred (Sec-Fetch-Site none or no such header, and no Referer). Since Dec 21 a proxy fleet with a new
  * address and a new browser User-Agent nearly every request walks /news?ticker=X&topic=Y this way: 650 page loads on
  * Dec 21, 3,344 on Dec 27, up to 450 an hour, never a cookie, each an uncached render. People reach these views from
- * a page of ours or a search result, which is not in here; a typed or pasted one from someone new is, and while the
- * fleet keeps this empty (most of the day at Dec 27's pace) that person is told the site is busy. Email links
+ * a page of ours or a search result, which is not in here; a typed or pasted one from someone new is (since Dec 31
+ * also from an address whose only page loads were a tab or two from our pages), and while the fleet keeps this empty
+ * (most of the day at Dec 27's pace) that person is told the site is busy until they retry (BUSY_RETRY_MS). Email links
  * (/email/..., /?try=) are on other pages, and link previews are exempt. */
 export const DIRECT_FILTER_VIEW_RATE = { perSecond: 0.02, burst: 20 } as const;
 const DIRECT_FILTER_VIEW_KEY = "direct-filter-views";
@@ -401,26 +421,39 @@ export function crawlerVerdict(
       return BUSY;
     }
     if (visitor.signedIn) return takeVisitorToken(`session ${visitor.key}`, now, visitorStore, SIGNED_IN_RATE) ? null : TOO_FAST;
-    const newcomer = !visitorStore.has(visitor.key);
+    const before = visitorStore.get(visitor.key);
+    const known =
+      (before?.pages ?? 0) >= KNOWN_AFTER_PAGES || (before?.refusedAt !== undefined && now - before.refusedAt >= BUSY_RETRY_MS);
     if (!takeVisitorToken(visitor.key, now, visitorStore)) return TOO_FAST;
+    const own = visitorStore.get(visitor.key);
+    const busy = (): CrawlerVerdict => {
+      if (own && own.refusedAt === undefined) own.refusedAt = now;
+      return BUSY;
+    };
+    const sameOrigin = visitor.secFetchSite?.trim().toLowerCase() === "same-origin";
     if (
-      newcomer &&
-      visitor.secFetchSite?.trim().toLowerCase() === "same-origin" &&
+      !known &&
+      sameOrigin &&
       !takeVisitorToken(SAME_ORIGIN_KEY, now, visitorStore, SAME_ORIGIN_RATE)
     ) {
-      return BUSY;
+      return busy();
     }
     if (
-      newcomer &&
+      !known &&
       WALKED_LISTS.has(input.pathname) &&
       !PERSON_FETCHERS.test(input.userAgent ?? "") &&
       isDirectLoad(visitor) &&
       isFilterView(input.pathname, input.searchParams) &&
       !takeVisitorToken(DIRECT_FILTER_VIEW_KEY, now, visitorStore, DIRECT_FILTER_VIEW_RATE)
     ) {
-      return BUSY;
+      return busy();
     }
-    if (!takeVisitorToken(ANON_PAGE_KEY, now, visitorStore, ANON_PAGE_RATE)) return BUSY;
+    if (!takeVisitorToken(ANON_PAGE_KEY, now, visitorStore, ANON_PAGE_RATE)) return busy();
+    // Only now, let through: a refused page load teaches the instance nothing about the address.
+    if (own) {
+      own.pages = sameOrigin && !known ? Math.min(KNOWN_AFTER_PAGES, (own.pages ?? 0) + 1) : KNOWN_AFTER_PAGES;
+      delete own.refusedAt;
+    }
     return null;
   }
   if (crawler.kind === "blocked") return { status: 403, reason: "This crawler is not allowed here (see /robots.txt)." };
