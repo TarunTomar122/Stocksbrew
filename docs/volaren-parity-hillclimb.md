@@ -214,6 +214,30 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2027-01-01 07:00 UTC: daily health check
+- All green, nothing fixed. Ops health: 288 runs from 07:05 Dec 31, 287 ok, 1 warn (08:40, web 3001 probe 1.6 s
+  just after the nightly backup, 08:30-08:38), no red, no alert mailed.
+- Web: both instances up since yesterday's 07:17 deploy of `75fe3cd5`, 0 restarts, no OOM or heap-limit lines,
+  0.67 / 0.68 GB (router workers 0.61 GB each). /opt/tikrr on `75fe3cd5` too. Box: pressure 0.00 across the board,
+  4.5 GB available, swap 0.76 GB, root 62%, sdb 65%, up 127 days, nothing over 0.61 GB. Failed units: only dnsmasq.
+  Backup Dec 31 08:38 ok (869 MB, 7 dailies, 4 weeklies). Today's 06:08 unattended upgrade brought kernel
+  7.0.0-56 and libtirpc, no needrestart restarts of ours, interpscan still 0. Every tikrr timer on schedule.
+- Traffic: 42.4k requests (avg 1.8k/h, peak 2.8k at 07h from the deploy warm-up), 0 5xx, 8 over 5 s (none clustered:
+  single stock/earnings pages, a screener load, a watchlist refresh, two portfolio memos), 35 client aborts. Browser
+  UAs 27k, meta-webindexer 4.1k, KeenableBot 4.0k, PerplexityBot 1.3k, LinkupBot 0.9k, ShapBot 0.7k. 771 got 429 (~600
+  browser-UA filter views of /news, /screener and /calendar from the shared buckets, the rest crawler-family limits:
+  ShapBot, GPTBot and others), 308 got 403 (pathless-Referer and bare-domain-Referer loads, YisouSpider). None of them
+  carried a session cookie. No fleet burst: yesterday's same-origin fix held.
+- Noise, left alone: ~1k 404s for 49 old `_next/static/chunks/*.js` and their `.js.map`, nearly all (~1,020) from one
+  Cloudflare-side fetcher (no CF-Connecting-IP, no cookie, no Referer, Accept */*, sampled rays from IAD), mostly
+  15h-21h Dec 31 and 02h-05h today. It only costs static 404s. 246 /stock/* 404s, the usual uncovered tickers.
+- App errors: only the known graceful time-outs (agent-watch sections left out ~210 a day, as on Dec 29; landing
+  agent 12, portfolio-home 15), 2 serve-read time-outs, memo guard dropping 9 model sentences that contradicted the
+  facts. LocalDB journal clean.
+- Owner: the box has been on kernel 7.0.0-30 for 127 days with a reboot pending since long before today (now for
+  7.0.0-56). Not urgent, but a planned reboot in a quiet hour would pick up the kernel and libc fixes.
+- Open: the earnings-calendar links to uncovered OTC tickers still stand.
+
 ### 2026-12-31 07:00 UTC: daily health check
 - One red, mailed (the 06:35 fleet burst below), fixed in crawler-guard. Ops health: 288 runs from 07:05 Dec 30, 277
   ok, 8 warn, 3 red. Alerts sent: 06:45 "1 check red (Response time)" and 06:50 "all checks back to green". The reds
