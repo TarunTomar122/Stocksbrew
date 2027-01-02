@@ -214,6 +214,26 @@ Missing: 13F fund following, insider (Form 4) following, strategies with backtes
 
 Newest first. One entry per tick: what changed, what was verified (with screenshot paths), what is still open.
 
+### 2027-01-02 07:00 UTC: daily health check
+- Green for us, nothing fixed (the one red was Trace's). Ops health: 288 runs from 07:05 Jan 1, 285 ok, 2 warn (09:55 and 21:30, single slow
+  probes of web 3001, 2.7 / 2.0 s), 1 red, no alert mailed. The red was 04:10, swap waits 70.3% for a minute pinned
+  on trace-localdb (Trace, not ours: ninth time since Dec 18); pressure was back to avg60 0.14 / avg300 0.04 by 07:00.
+- Web: both instances up since the Dec 31 07:17 deploy of `75fe3cd5`, 0 restarts, no OOM or heap-limit lines,
+  0.98 / 0.99 GB (router workers 0.73 / 0.71 GB). /opt/tikrr on `bbd5e3b6` (log-only since the deploy). Box: 4.2 GB
+  available, swap 0.83 GB, root 63%, sdb 65%, up 128 days, no single process over 0.73 GB. Failed units: only dnsmasq. Backup
+  Jan 1 08:38 ok (916 MB compressed, 1.00M docs, 7 dailies). Today's 06:58 unattended upgrade found nothing to
+  install, interpscan still 0. Every tikrr timer on schedule, data checks green.
+- Traffic: 35.4k requests (avg 1.5k/h, peak 2.6k at 21h), 0 5xx, 2 over 5 s (/stock/BRC 5.5 s, /stock/COHR 5.0 s), 34
+  client aborts. Browser UAs 13.6k, meta-webindexer 11.7k, KeenableBot 4.0k, LinkupBot 0.9k, PerplexityBot 0.8k.
+  79 got 429, 199 got 403. The 21h peak: ~1.8k requests from a Windows Chrome UA, 77% from DE, spread at ~30 a minute
+  (mostly /stock/*, no Referer), p95 0.67 s, all 200s: a polite browser-UA crawler inside the limits, left alone.
+- Noise, left alone: the same stale `_next/static/chunks/*.js(.map)` 404s (3707-…, 2741-… ~170 each), 237 /stock/*
+  404s for uncovered tickers.
+- App errors: only the known graceful time-outs (agent-watch sections left out ~85, portfolio-home 23, landing agent
+  10), 2 serve-read time-outs, memo guard dropping 6 contradicting model sentences. LocalDB journal clean.
+- Owner: still the pending reboot for kernel 7.0.0-56 (box on 7.0.0-30 for 128 days), in a quiet hour when convenient.
+- Open: the earnings-calendar links to uncovered OTC tickers still stand.
+
 ### 2027-01-01 07:00 UTC: daily health check
 - All green, nothing fixed. Ops health: 288 runs from 07:05 Dec 31, 287 ok, 1 warn (08:40, web 3001 probe 1.6 s
   just after the nightly backup, 08:30-08:38), no red, no alert mailed.
